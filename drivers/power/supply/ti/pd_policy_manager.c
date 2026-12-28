@@ -24,7 +24,7 @@
 #include <linux/platform_device.h>
 #include <linux/poll.h>
 #include <linux/pmic-voter.h>
-#include <linux/fb.h>
+#include <drm/drm_notifier.h>
 #include <soc/qcom/subsystem_notif.h>
 
 #include "pd_policy_manager.h"
@@ -1526,14 +1526,14 @@ static int usbpd_pm_fb_notifier_cb(struct notifier_block *nb,
 	struct fb_event *event = data;
 	int *blank;
 
-	if (val != FB_EVENT_BLANK || !event || !event->data)
+	if (val != DRM_EVENT_BLANK || !event || !event->data)
 		return 0;
 
 	blank = event->data;
-	if (*blank == FB_BLANK_POWERDOWN) {
+	if (*blank == DRM_BLANK_POWERDOWN) {
 		pdpm->screen_on = false;
 		pr_info("fcdbg screen off, FC2 idle gate open\n");
-	} else if (*blank == FB_BLANK_UNBLANK) {
+	} else if (*blank == DRM_BLANK_UNBLANK) {
 		pdpm->screen_on = true;
 		pr_info("fcdbg screen on, FC2 gated\n");
 	}
@@ -1614,8 +1614,8 @@ static int usbpd_pm_probe(struct platform_device *pdev)
 	pdpm->modem_online = true;
 
 	pdpm->fb_nb.notifier_call = usbpd_pm_fb_notifier_cb;
-	if (fb_register_client(&pdpm->fb_nb))
-		pr_err("fcdbg fb_register_client failed\n");
+	if (drm_register_client(&pdpm->fb_nb))
+		pr_err("fcdbg drm_register_client failed\n");
 
 	pdpm->ssr_nb.notifier_call = usbpd_pm_ssr_notifier_cb;
 	usbpd_pm_register_modem_notif(pdpm);
@@ -1626,7 +1626,7 @@ static int usbpd_pm_probe(struct platform_device *pdev)
 static int usbpd_pm_remove(struct platform_device *pdev)
 {
 	power_supply_unreg_notifier(&__pdpm->nb);
-	fb_unregister_client(&__pdpm->fb_nb);
+	drm_unregister_client(&__pdpm->fb_nb);
 	if (__pdpm->ssr_notif_handle)
 		subsys_notif_unregister_notifier(__pdpm->ssr_notif_handle,
 						&__pdpm->ssr_nb);

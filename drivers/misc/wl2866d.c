@@ -23,12 +23,14 @@
 struct wl2866d_chip *camera_chip;
 
 static const struct  wl2866d_map  wl2866d_on_config[] = {
-	{0x03, 0x55},
-	{0x04, 0x55},
+	{0x03, 0x64},
+	{0x04, 0x4B},
 	{0x05, 0x80},
-	{0x06, 0x88},
+	{0x06, 0x78},
 	{0x0E, 0x0F},
 	{0x0E, 0x00},
+	{0x02, 0x8F},
+	{0x02, 0x00},
 };
 
 
@@ -88,10 +90,10 @@ int wl2866d_camera_power_down_all()
 }
 
 //bit0:DVDD1, bit1:DVDD2, bit2:AVDD1, bit3:AVDD2
-//{0x03, 0x55}, OUT_DVDD1
-//{0x04, 0x55}, OUT_DVDD2
+//{0x03, 0x64}, OUT_DVDD1
+//{0x04, 0x4B}, OUT_DVDD2
 //{0x05, 0x80}, OUT_AVDD1
-//{0x06, 0x88}, OUT_AVDD2
+//{0x06, 0x78}, OUT_AVDD2
 //{0x0E, 0x0F}, VOL_ENABLE
 //{0x0E, 0x00}, VOL_DISABLE
 int wl2866d_camera_power_up(int out_iotype)
@@ -112,7 +114,7 @@ int wl2866d_camera_power_up(int out_iotype)
 		//macro ov5675
 		pr_err("wl2866d ultra & macro: wl2866 out put type is [%d]", out_iotype);
 		mutex_lock(&wl2866d_mutex);
-		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[OUT_DVDD1].reg, 0x55);//bit0
+		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[OUT_DVDD1].reg, 0x64);//bit0
 		if (ret < 0) {
 			mutex_unlock(&wl2866d_mutex);
 			pr_err("wl2866d set dvdd1 failed\n");
@@ -144,7 +146,7 @@ int wl2866d_camera_power_up(int out_iotype)
  		//front imx471
 		pr_err("wl2866d imx471: wl2866 out put type is [%d]", out_iotype);
 		mutex_lock(&wl2866d_mutex);
-		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[OUT_DVDD2].reg, 0x55);//bit1
+		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[OUT_DVDD2].reg, 0x4B);//bit1
 		if (ret < 0) {
 			mutex_unlock(&wl2866d_mutex);
 			pr_err("wl2866d set dvdd2 failed\n");
@@ -207,7 +209,7 @@ int wl2866d_camera_power_up(int out_iotype)
 		//ultra imx355
 		pr_err("wl2866d ultra: wl2866 out put type is [%d]", out_iotype);
 		mutex_lock(&wl2866d_mutex);
-		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[OUT_AVDD2].reg, 0x88);//bit3
+		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[OUT_AVDD2].reg, 0x78);//bit3
 		if (ret < 0) {
 			mutex_unlock(&wl2866d_mutex);
 			pr_err("wl2866d set avdd1 failed\n");
@@ -563,12 +565,18 @@ static int set_init_voltage(struct wl2866d_chip *chip)
 	pr_err("camdbg wl2866d set_init_voltage enter chip=%s\n",
 		chip ? "ok" : "NULL");
 
-	for (i = 0 ; i < (ARRAY_SIZE(wl2866d_on_config) - 1); i++)	{
+	for (i = 0 ; i < (ARRAY_SIZE(wl2866d_on_config) - 3); i++)	{
 		ret = wl2866d_i2c_write(chip, wl2866d_on_config[i].reg, wl2866d_on_config[i].value);
 		if (ret < 0) {
 			pr_err("wl2866d init voltage failed\n");
 			return ret;
 		}
+	}
+	//enable dischager function
+	ret = wl2866d_i2c_write(chip, wl2866d_on_config[DISCHARGE_ENABLE].reg, wl2866d_on_config[DISCHARGE_ENABLE].value);
+	if (ret < 0) {
+		pr_err("wl2866d  dischager function enable failed\n");
+		return ret;
 	}
 	pr_err("camdbg wl2866d set_init_voltage done\n");
 	return 0;

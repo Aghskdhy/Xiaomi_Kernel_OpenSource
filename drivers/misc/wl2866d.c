@@ -100,6 +100,8 @@ int wl2866d_camera_power_up(int out_iotype)
 {
 	int ret = -1;
 	unsigned char reg_val = 0;
+	pr_err("camdbg wl2866d power_up enter iotype=%d chip=%s\n",
+		out_iotype, camera_chip ? "bound" : "NULL");
 	struct mutex wl2866d_mutex;
 	mutex_init(&wl2866d_mutex);
 	if(camera_chip == NULL)
@@ -247,6 +249,8 @@ int wl2866d_camera_power_down(int out_iotype)
 {
 	int ret = -1;
 	unsigned char reg_val = 0;
+	pr_err("camdbg wl2866d power_down enter iotype=%d chip=%s\n",
+		out_iotype, camera_chip ? "bound" : "NULL");
 	struct mutex wl2866d_mutex;
 	mutex_init(&wl2866d_mutex);
 	switch (out_iotype) {
@@ -558,6 +562,9 @@ static int set_init_voltage(struct wl2866d_chip *chip)
 	int ret = 0;
 	int i;
 
+	pr_err("camdbg wl2866d set_init_voltage enter chip=%s\n",
+		chip ? "ok" : "NULL");
+
 	for (i = 0 ; i < (ARRAY_SIZE(wl2866d_on_config) - 3); i++)	{
 		ret = wl2866d_i2c_write(chip, wl2866d_on_config[i].reg, wl2866d_on_config[i].value);
 		if (ret < 0) {
@@ -571,12 +578,15 @@ static int set_init_voltage(struct wl2866d_chip *chip)
 		pr_err("wl2866d  dischager function enable failed\n");
 		return ret;
 	}
+	pr_err("camdbg wl2866d set_init_voltage done\n");
 	return 0;
 }
 
 int wl2866d_camera_power_up_eeprom(void)
 {
     int ret = -1;
+    pr_err("camdbg wl2866d power_up_eeprom enter chip=%s\n",
+        camera_chip ? "bound" : "NULL");
     if(camera_chip == NULL)
     {
         pr_err("wl2866d probe fail the camera_chip is NULL\n");
@@ -791,6 +801,16 @@ static int wl2866d_probe(struct i2c_client *client,
 	struct wl2866d_chip *chip;
 
 	pr_err("%s,enrty\n", __func__);
+	pr_err("camdbg wl2866d probe enter dev=%s addr=0x%x\n",
+		dev_name(&client->dev), client->addr);
+	{
+		const char *compat = NULL;
+
+		if (client->dev.of_node &&
+			!of_property_read_string(client->dev.of_node,
+				"compatible", &compat))
+			pr_err("camdbg wl2866d probe compatible=%s\n", compat);
+	}
 	chip = devm_kzalloc(&client->dev, sizeof(struct wl2866d_chip), GFP_KERNEL);
 	if (!chip) {
 		ret = -ENOMEM;
@@ -840,6 +860,7 @@ static int wl2866d_probe(struct i2c_client *client,
 
 	camera_chip = chip;
 
+	pr_err("camdbg wl2866d probe success chip bound\n");
 	pr_err("%s,successfully\n", __func__);
 	return 0;
 err_sysfs:

@@ -102,6 +102,16 @@ int cam_cci_init(struct v4l2_subdev *sd,
 		CAM_ERR(CAM_CCI, "CPAS start failed");
 
 	cam_cci_get_clk_rates(cci_dev, c_ctrl);
+	CAM_INFO(CAM_CCI,
+		"camdbg cci clk master=%d freq_mode=%d thigh=%d tlow=%d tsu_sto=%d tsu_sta=%d thd_dat=%d tbuf=%d scl_stretch=%d",
+		master, cci_dev->i2c_freq_mode[master],
+		cci_dev->cci_clk_params[master].hw_thigh,
+		cci_dev->cci_clk_params[master].hw_tlow,
+		cci_dev->cci_clk_params[master].hw_tsu_sto,
+		cci_dev->cci_clk_params[master].hw_tsu_sta,
+		cci_dev->cci_clk_params[master].hw_thd_dat,
+		cci_dev->cci_clk_params[master].hw_tbuf,
+		cci_dev->cci_clk_params[master].hw_scl_stretch_en);
 
 	/* Re-initialize the completion */
 	reinit_completion(&cci_dev->cci_master_info[master].reset_complete);

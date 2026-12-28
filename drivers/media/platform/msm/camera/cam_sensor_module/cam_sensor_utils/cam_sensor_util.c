@@ -1795,6 +1795,10 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 			//but we pre set SENSOR_WL2866D_DVDD1 = 12.
 			wl2866_iotype = ((int)power_setting->seq_type) - 12;
 			rc = wl2866d_camera_power_up(wl2866_iotype);
+			CAM_ERR(CAM_SENSOR,
+				"camdbg wl2866d util_up seq_type=%d seq_val=%d iotype=%d rc=%d",
+				power_setting->seq_type, power_setting->seq_val,
+				wl2866_iotype, rc);
 			if (rc < 0) {
 				CAM_ERR(CAM_SENSOR,"wl2866d_camera_power_up_io_type [%d] failed",power_setting->seq_type);
 				goto power_up_failed;
@@ -2111,6 +2115,9 @@ int cam_sensor_util_power_down(struct cam_sensor_power_ctrl_t *ctrl,
 			//but we pre set SENSOR_WL2866D_DVDD1 = 12.
 			wl2866_iotype = ((int)pd->seq_type) - 12;
 			ret = wl2866d_camera_power_down(wl2866_iotype);
+			CAM_ERR(CAM_SENSOR,
+				"camdbg wl2866d util_down seq_type=%d seq_val=%d iotype=%d rc=%d",
+				pd->seq_type, pd->seq_val, wl2866_iotype, ret);
 			if (ret < 0) {
 				CAM_ERR(CAM_SENSOR,"wl2866d_camera_power_down iotype [%d] failed", pd->seq_type);
 				break;

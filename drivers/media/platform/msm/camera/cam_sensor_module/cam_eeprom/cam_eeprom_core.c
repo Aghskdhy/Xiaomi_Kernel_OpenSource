@@ -56,9 +56,25 @@ static int cam_eeprom_read_memory(struct cam_eeprom_ctrl_t *e_ctrl,
 	eb_info = (struct cam_eeprom_soc_private *)e_ctrl->soc_info.soc_private;
 
 	CAM_DBG(CAM_EEPROM, "hw_version_platform = %d", hw_version_platform);
+	CAM_ERR(CAM_EEPROM,
+		"camdbg eeprom read enter idx=%d state=%d num_map=%d num_data=%d userspace_probe=%d mst=%d sid=0x%x",
+		e_ctrl->soc_info.index, e_ctrl->cam_eeprom_state,
+		block->num_map, block->num_data, e_ctrl->userspace_probe,
+		e_ctrl->io_master_info.master_type,
+		eb_info->i2c_info.slave_addr);
 
 	for (j = 0; j < block->num_map; j++) {
 		CAM_DBG(CAM_EEPROM, "slave-addr = 0x%X", emap[j].saddr);
+		CAM_INFO(CAM_EEPROM,
+			"camdbg eeprom blk idx=%d j=%d saddr=0x%x page(v=%d a=0x%x d=0x%x dl=%d) pageen(v=%d a=0x%x d=0x%x) poll(v=%d a=0x%x d=0x%x dl=%d) mem(v=%d a=0x%x at=%d dt=%d)",
+			e_ctrl->soc_info.index, j, emap[j].saddr,
+			emap[j].page.valid_size, emap[j].page.addr,
+			emap[j].page.data, emap[j].page.delay,
+			emap[j].pageen.valid_size, emap[j].pageen.addr,
+			emap[j].pageen.data, emap[j].poll.valid_size,
+			emap[j].poll.addr, emap[j].poll.data, emap[j].poll.delay,
+			emap[j].mem.valid_size, emap[j].mem.addr,
+			emap[j].mem.addr_type, emap[j].mem.data_type);
 		if (emap[j].saddr) {
 			eb_info->i2c_info.slave_addr = emap[j].saddr;
 			rc = cam_eeprom_update_i2c_info(e_ctrl,
@@ -97,6 +113,11 @@ static int cam_eeprom_read_memory(struct cam_eeprom_ctrl_t *e_ctrl,
 			rc = camera_io_dev_write(&e_ctrl->io_master_info,
 				&i2c_reg_settings);
 			if (rc) {
+				CAM_ERR(CAM_EEPROM,
+					"camdbg eeprom page-write fail idx=%d j=%d saddr=0x%x addr=0x%x data=0x%x delay=%d rc=%d",
+					e_ctrl->soc_info.index, j, emap[j].saddr,
+					i2c_reg_array.reg_addr, i2c_reg_array.reg_data,
+					i2c_reg_array.delay, rc);
 				CAM_ERR(CAM_EEPROM, "page write failed rc %d",
 					rc);
 				return rc;
@@ -114,6 +135,10 @@ static int cam_eeprom_read_memory(struct cam_eeprom_ctrl_t *e_ctrl,
 			rc = camera_io_dev_write(&e_ctrl->io_master_info,
 				&i2c_reg_settings);
 			if (rc) {
+				CAM_ERR(CAM_EEPROM,
+					"camdbg eeprom page-enable fail idx=%d j=%d saddr=0x%x addr=0x%x data=0x%x rc=%d",
+					e_ctrl->soc_info.index, j, emap[j].saddr,
+					i2c_reg_array.reg_addr, i2c_reg_array.reg_data, rc);
 				CAM_ERR(CAM_EEPROM, "page enable failed rc %d",
 					rc);
 				return rc;
@@ -127,6 +152,11 @@ static int cam_eeprom_read_memory(struct cam_eeprom_ctrl_t *e_ctrl,
 				emap[j].poll.data_type,
 				emap[j].poll.delay);
 			if (rc) {
+				CAM_ERR(CAM_EEPROM,
+					"camdbg eeprom poll fail idx=%d j=%d saddr=0x%x addr=0x%x data=0x%x delay=%d rc=%d",
+					e_ctrl->soc_info.index, j, emap[j].saddr,
+					emap[j].poll.addr, emap[j].poll.data,
+					emap[j].poll.delay, rc);
 				CAM_ERR(CAM_EEPROM, "poll failed rc %d",
 					rc);
 				return rc;
@@ -140,6 +170,11 @@ static int cam_eeprom_read_memory(struct cam_eeprom_ctrl_t *e_ctrl,
 				emap[j].mem.data_type,
 				emap[j].mem.valid_size);
 			if (rc) {
+				CAM_ERR(CAM_EEPROM,
+					"camdbg eeprom mem-read fail idx=%d j=%d saddr=0x%x addr=0x%x at=%d dt=%d sz=%d rc=%d",
+					e_ctrl->soc_info.index, j, emap[j].saddr,
+					emap[j].mem.addr, emap[j].mem.addr_type,
+					emap[j].mem.data_type, emap[j].mem.valid_size, rc);
 				CAM_ERR(CAM_EEPROM, "read failed rc %d",
 					rc);
 				return rc;
@@ -158,6 +193,10 @@ static int cam_eeprom_read_memory(struct cam_eeprom_ctrl_t *e_ctrl,
 			rc = camera_io_dev_write(&e_ctrl->io_master_info,
 				&i2c_reg_settings);
 			if (rc) {
+				CAM_ERR(CAM_EEPROM,
+					"camdbg eeprom page-disable fail idx=%d j=%d saddr=0x%x addr=0x%x rc=%d",
+					e_ctrl->soc_info.index, j, emap[j].saddr,
+					i2c_reg_array.reg_addr, rc);
 				CAM_ERR(CAM_EEPROM,
 					"page disable failed rc %d",
 					rc);
@@ -182,12 +221,24 @@ static int cam_eeprom_power_up(struct cam_eeprom_ctrl_t *e_ctrl,
 	struct cam_hw_soc_info *soc_info =
 		&e_ctrl->soc_info;
 
+	CAM_ERR(CAM_EEPROM,
+		"camdbg eeprom power_up enter idx=%d size=%d pd_size=%d state=%d hdl=%d mst=%d cci_client=%pK",
+		e_ctrl->soc_info.index, power_info->power_setting_size,
+		power_info->power_down_setting_size, e_ctrl->cam_eeprom_state,
+		e_ctrl->bridge_intf.device_hdl,
+		e_ctrl->io_master_info.master_type,
+		e_ctrl->io_master_info.cci_client);
+
 	/* Parse and fill vreg params for power up settings */
 	rc = msm_camera_fill_vreg_params(
 		&e_ctrl->soc_info,
 		power_info->power_setting,
 		power_info->power_setting_size);
 	if (rc) {
+		CAM_ERR(CAM_EEPROM,
+			"camdbg eeprom fill vreg up fail idx=%d rc=%d size=%d",
+			e_ctrl->soc_info.index, rc,
+			power_info->power_setting_size);
 		CAM_ERR(CAM_EEPROM,
 			"failed to fill power up vreg params rc:%d", rc);
 		return rc;
@@ -200,6 +251,10 @@ static int cam_eeprom_power_up(struct cam_eeprom_ctrl_t *e_ctrl,
 		power_info->power_down_setting_size);
 	if (rc) {
 		CAM_ERR(CAM_EEPROM,
+			"camdbg eeprom fill vreg down fail idx=%d rc=%d pd_size=%d",
+			e_ctrl->soc_info.index, rc,
+			power_info->power_down_setting_size);
+		CAM_ERR(CAM_EEPROM,
 			"failed to fill power down vreg params  rc:%d", rc);
 		return rc;
 	}
@@ -208,6 +263,9 @@ static int cam_eeprom_power_up(struct cam_eeprom_ctrl_t *e_ctrl,
 
 	rc = cam_sensor_core_power_up(power_info, soc_info);
 	if (rc) {
+		CAM_ERR(CAM_EEPROM,
+			"camdbg eeprom core power_up fail idx=%d rc=%d",
+			e_ctrl->soc_info.index, rc);
 		CAM_ERR(CAM_EEPROM, "failed in eeprom power up rc %d", rc);
 		return rc;
 	}
@@ -215,10 +273,16 @@ static int cam_eeprom_power_up(struct cam_eeprom_ctrl_t *e_ctrl,
 	if (e_ctrl->io_master_info.master_type == CCI_MASTER) {
 		rc = camera_io_init(&(e_ctrl->io_master_info));
 		if (rc) {
+			CAM_ERR(CAM_EEPROM,
+				"camdbg eeprom cci_init fail idx=%d rc=%d",
+				e_ctrl->soc_info.index, rc);
 			CAM_ERR(CAM_EEPROM, "cci_init failed");
 			return -EINVAL;
 		}
 	}
+	CAM_ERR(CAM_EEPROM,
+		"camdbg eeprom power_up done idx=%d rc=%d",
+		e_ctrl->soc_info.index, rc);
 	return rc;
 }
 
@@ -250,14 +314,26 @@ static int cam_eeprom_power_down(struct cam_eeprom_ctrl_t *e_ctrl)
 		return -EINVAL;
 	}
 
+	CAM_ERR(CAM_EEPROM,
+		"camdbg eeprom power_down enter idx=%d pd_size=%d size=%d state=%d hdl=%d",
+		e_ctrl->soc_info.index, power_info->power_down_setting_size,
+		power_info->power_setting_size, e_ctrl->cam_eeprom_state,
+		e_ctrl->bridge_intf.device_hdl);
 	rc = cam_sensor_util_power_down(power_info, soc_info);
 	if (rc) {
+		CAM_ERR(CAM_EEPROM,
+			"camdbg eeprom util power_down fail idx=%d rc=%d",
+			e_ctrl->soc_info.index, rc);
 		CAM_ERR(CAM_EEPROM, "power down the core is failed:%d", rc);
 		return rc;
 	}
 
 	if (e_ctrl->io_master_info.master_type == CCI_MASTER)
 		camera_io_release(&(e_ctrl->io_master_info));
+
+	CAM_ERR(CAM_EEPROM,
+		"camdbg eeprom power_down done idx=%d rc=%d",
+		e_ctrl->soc_info.index, rc);
 
 	return rc;
 }
@@ -367,6 +443,11 @@ static int32_t cam_eeprom_get_dev_handle(struct cam_eeprom_ctrl_t *e_ctrl,
 	struct cam_control              *cmd = (struct cam_control *)arg;
 
 	if (e_ctrl->bridge_intf.device_hdl != -1) {
+		CAM_ERR(CAM_EEPROM,
+			"camdbg eeprom acquire ALREADY idx=%d state=%d hdl=%d sess=%d",
+			e_ctrl->soc_info.index, e_ctrl->cam_eeprom_state,
+			e_ctrl->bridge_intf.device_hdl,
+			e_ctrl->bridge_intf.session_hdl);
 		CAM_ERR(CAM_EEPROM, "Device is already acquired");
 		return -EFAULT;
 	}
@@ -390,6 +471,10 @@ static int32_t cam_eeprom_get_dev_handle(struct cam_eeprom_ctrl_t *e_ctrl,
 	e_ctrl->bridge_intf.session_hdl = eeprom_acq_dev.session_handle;
 
 	CAM_DBG(CAM_EEPROM, "Device Handle: %d", eeprom_acq_dev.device_handle);
+	CAM_ERR(CAM_EEPROM,
+		"camdbg eeprom acquire new idx=%d hdl=%d sess=%d state=%d",
+		e_ctrl->soc_info.index, eeprom_acq_dev.device_handle,
+		e_ctrl->bridge_intf.session_hdl, e_ctrl->cam_eeprom_state);
 	if (copy_to_user(u64_to_user_ptr(cmd->handle),
 		&eeprom_acq_dev, sizeof(struct cam_sensor_acquire_dev))) {
 		CAM_ERR(CAM_EEPROM, "EEPROM:ACQUIRE_DEV: copy to user failed");
@@ -880,6 +965,12 @@ static int32_t cam_eeprom_pkt_parse(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 				"Failed in parsing the pkt");
 			goto release_buf;
 		}
+		CAM_ERR(CAM_EEPROM,
+			"camdbg eeprom INIT parsed idx=%d state=%d hdl=%d num_map=%d num_data=%d pwr_size=%d pd_size=%d",
+			e_ctrl->soc_info.index, e_ctrl->cam_eeprom_state,
+			e_ctrl->bridge_intf.device_hdl, e_ctrl->cal_data.num_map,
+			e_ctrl->cal_data.num_data, power_info->power_setting_size,
+			power_info->power_down_setting_size);
 
 		e_ctrl->cal_data.mapdata =
 			vzalloc(e_ctrl->cal_data.num_data);
@@ -895,10 +986,18 @@ static int32_t cam_eeprom_pkt_parse(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 			CAM_ERR(CAM_EEPROM, "failed rc %d", rc);
 			goto memdata_free;
 		}
+		CAM_ERR(CAM_EEPROM,
+			"camdbg eeprom INIT power_up ok idx=%d state=%d hdl=%d",
+			e_ctrl->soc_info.index, e_ctrl->cam_eeprom_state,
+			e_ctrl->bridge_intf.device_hdl);
 
 		e_ctrl->cam_eeprom_state = CAM_EEPROM_CONFIG;
 		rc = cam_eeprom_read_memory(e_ctrl, &e_ctrl->cal_data);
 		if (rc) {
+			CAM_ERR(CAM_EEPROM,
+				"camdbg eeprom INIT read fail idx=%d rc=%d state=%d hdl=%d",
+				e_ctrl->soc_info.index, rc, e_ctrl->cam_eeprom_state,
+				e_ctrl->bridge_intf.device_hdl);
 			CAM_ERR(CAM_EEPROM,
 				"read_eeprom_memory failed, rc = %d", rc);
 			cam_destroy_device_hdl(e_ctrl->bridge_intf.device_hdl);
@@ -912,6 +1011,10 @@ static int32_t cam_eeprom_pkt_parse(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 
 		rc = cam_eeprom_get_cal_data(e_ctrl, csl_packet);
 		rc = cam_eeprom_power_down(e_ctrl);
+		CAM_ERR(CAM_EEPROM,
+			"camdbg eeprom INIT success idx=%d rc=%d hdl=%d ->ACQUIRE",
+			e_ctrl->soc_info.index, rc,
+			e_ctrl->bridge_intf.device_hdl);
 		e_ctrl->cam_eeprom_state = CAM_EEPROM_ACQUIRE;
 		vfree(e_ctrl->cal_data.mapdata);
 		vfree(e_ctrl->cal_data.map);
@@ -946,6 +1049,10 @@ error:
 	vfree(e_ctrl->cal_data.map);
 	e_ctrl->cal_data.num_data = 0;
 	e_ctrl->cal_data.num_map = 0;
+	CAM_ERR(CAM_EEPROM,
+		"camdbg eeprom INIT error-exit idx=%d rc=%d state=%d hdl=%d",
+		e_ctrl->soc_info.index, rc, e_ctrl->cam_eeprom_state,
+		e_ctrl->bridge_intf.device_hdl);
 	e_ctrl->cam_eeprom_state = CAM_EEPROM_INIT;
 release_buf:
 	if (cam_mem_put_cpu_buf(dev_config.packet_handle))
@@ -962,6 +1069,11 @@ void cam_eeprom_shutdown(struct cam_eeprom_ctrl_t *e_ctrl)
 		(struct cam_eeprom_soc_private *)e_ctrl->soc_info.soc_private;
 	struct cam_sensor_power_ctrl_t *power_info = &soc_private->power_info;
 
+	CAM_ERR(CAM_EEPROM,
+		"camdbg eeprom shutdown enter idx=%d state=%d hdl=%d sess=%d",
+		e_ctrl->soc_info.index, e_ctrl->cam_eeprom_state,
+		e_ctrl->bridge_intf.device_hdl,
+		e_ctrl->bridge_intf.session_hdl);
 	if (e_ctrl->cam_eeprom_state == CAM_EEPROM_INIT)
 		return;
 
@@ -989,6 +1101,9 @@ void cam_eeprom_shutdown(struct cam_eeprom_ctrl_t *e_ctrl)
 		power_info->power_down_setting_size = 0;
 	}
 
+	CAM_ERR(CAM_EEPROM,
+		"camdbg eeprom shutdown done idx=%d ->INIT",
+		e_ctrl->soc_info.index);
 	e_ctrl->cam_eeprom_state = CAM_EEPROM_INIT;
 }
 
@@ -1035,6 +1150,11 @@ int32_t cam_eeprom_driver_cmd(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 		CAM_DBG(CAM_EEPROM, "eeprom_cap: ID: %d", eeprom_cap.slot_info);
 		break;
 	case CAM_ACQUIRE_DEV:
+		CAM_ERR(CAM_EEPROM,
+			"camdbg eeprom ACQUIRE_DEV enter idx=%d state=%d hdl=%d sess=%d",
+			e_ctrl->soc_info.index, e_ctrl->cam_eeprom_state,
+			e_ctrl->bridge_intf.device_hdl,
+			e_ctrl->bridge_intf.session_hdl);
 		rc = cam_eeprom_get_dev_handle(e_ctrl, arg);
 		if (rc) {
 			CAM_ERR(CAM_EEPROM, "Failed to acquire dev");
@@ -1043,8 +1163,17 @@ int32_t cam_eeprom_driver_cmd(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 		e_ctrl->cam_eeprom_state = CAM_EEPROM_ACQUIRE;
 		break;
 	case CAM_RELEASE_DEV:
+		CAM_ERR(CAM_EEPROM,
+			"camdbg eeprom RELEASE_DEV enter idx=%d state=%d hdl=%d sess=%d",
+			e_ctrl->soc_info.index, e_ctrl->cam_eeprom_state,
+			e_ctrl->bridge_intf.device_hdl,
+			e_ctrl->bridge_intf.session_hdl);
 		if (e_ctrl->cam_eeprom_state != CAM_EEPROM_ACQUIRE) {
 			rc = -EINVAL;
+			CAM_ERR(CAM_EEPROM,
+				"camdbg eeprom RELEASE reject idx=%d state=%d hdl=%d (hdl NOT cleared)",
+				e_ctrl->soc_info.index, e_ctrl->cam_eeprom_state,
+				e_ctrl->bridge_intf.device_hdl);
 			CAM_WARN(CAM_EEPROM,
 			"Not in right state to release : %d",
 			e_ctrl->cam_eeprom_state);
@@ -1052,6 +1181,10 @@ int32_t cam_eeprom_driver_cmd(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 		}
 
 		if (e_ctrl->bridge_intf.device_hdl == -1) {
+			CAM_ERR(CAM_EEPROM,
+				"camdbg eeprom RELEASE hdl==-1 idx=%d state=%d sess=%d",
+				e_ctrl->soc_info.index, e_ctrl->cam_eeprom_state,
+				e_ctrl->bridge_intf.session_hdl);
 			CAM_ERR(CAM_EEPROM,
 				"Invalid Handles: link hdl: %d device hdl: %d",
 				e_ctrl->bridge_intf.device_hdl,
@@ -1063,6 +1196,9 @@ int32_t cam_eeprom_driver_cmd(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 		if (rc < 0)
 			CAM_ERR(CAM_EEPROM,
 				"failed in destroying the device hdl");
+		CAM_ERR(CAM_EEPROM,
+			"camdbg eeprom RELEASE ok idx=%d hdl destroyed ->INIT",
+			e_ctrl->soc_info.index);
 		e_ctrl->bridge_intf.device_hdl = -1;
 		e_ctrl->bridge_intf.link_hdl = -1;
 		e_ctrl->bridge_intf.session_hdl = -1;

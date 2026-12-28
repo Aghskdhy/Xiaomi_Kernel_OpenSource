@@ -642,9 +642,9 @@ static struct attribute *batt_class_attrs[] = {
 	[SLAVE_PCT]		= &class_attr_slave_pct.attr,
 	[RESTRICT_CHG_ENABLE]	= &class_attr_restrict_chg.attr,
 	[RESTRICT_CHG_CURRENT]	= &class_attr_restrict_cur.attr,
-	[CHARGE_LIMIT]		= &class_attr_charge_limit.attr,
 	[FCC_STEPPING_IN_PROGRESS]
 				= &class_attr_fcc_stepping_in_progress.attr,
+	[CHARGE_LIMIT]		= &class_attr_charge_limit.attr,
 	NULL,
 };
 ATTRIBUTE_GROUPS(batt_class);

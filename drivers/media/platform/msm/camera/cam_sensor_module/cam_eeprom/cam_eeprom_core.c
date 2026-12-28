@@ -1042,13 +1042,6 @@ static int32_t cam_eeprom_pkt_parse(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 
 		rc = cam_eeprom_get_cal_data(e_ctrl, csl_packet);
 		rc = cam_eeprom_power_down(e_ctrl);
-#ifdef CONFIG_LDO_WL2866D
-		rc = wl2866d_camera_power_down_eeprom();
-		if (rc < 0) {
-			CAM_ERR(CAM_EEPROM,
-				"wl2866d_camera_power_down_eeprom failed, rc=%d", rc);
-		}
-#endif
 		CAM_ERR(CAM_EEPROM,
 			"camdbg eeprom INIT success idx=%d rc=%d hdl=%d ->ACQUIRE",
 			e_ctrl->soc_info.index, rc,

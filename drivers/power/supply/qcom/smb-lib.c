@@ -2448,15 +2448,15 @@ int smblib_get_prop_usb_online(struct smb_charger *chg,
 		if (rc < 0) {
 			smblib_err(chg, "Couldn't read POWER_PATH_STATUS rc=%d\n",
 				   rc);
-			return rc;
+			rc = 0;
+		} else {
+			smblib_dbg(chg, PR_REGISTER,
+				   "POWER_PATH_STATUS = 0x%02x\n", stat);
+			val->intval = (stat & USE_USBIN_BIT) &&
+				  (stat & VALID_INPUT_POWER_SOURCE_STS_BIT);
+			if (val->intval)
+				return rc;
 		}
-		smblib_dbg(chg, PR_REGISTER, "POWER_PATH_STATUS = 0x%02x\n",
-			   stat);
-
-		val->intval = (stat & USE_USBIN_BIT) &&
-			      (stat & VALID_INPUT_POWER_SOURCE_STS_BIT);
-		if (val->intval)
-			return rc;
 	}
 
 	/*
@@ -2482,7 +2482,9 @@ int smblib_get_prop_usb_online(struct smb_charger *chg,
 		 * the charge pump psy (separate VBUS-powered chip)
 		 * and the PD policy manager (contract still active).
 		 */
-		cp_psy = power_supply_get_by_name("bq2597x-master");
+		cp_psy = power_supply_get_by_name("bq2597x-standalone");
+		if (!cp_psy)
+			cp_psy = power_supply_get_by_name("bq2597x-master");
 		if (cp_psy && !power_supply_get_property(cp_psy,
 				POWER_SUPPLY_PROP_TI_VBUS_PRESENT,
 				&pval) && pval.intval)

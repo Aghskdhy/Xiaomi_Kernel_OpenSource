@@ -374,18 +374,25 @@ static void rfkill_update_global_state(enum rfkill_type type, bool blocked)
 }
 
 /**
- * rfkill_global_blocked - query global rfkill state for cellular
+ * rfkill_global_blocked - query global rfkill state
  *
- * Returns true when the cellular radio type is globally blocked.
- * Android airplane mode sets this via RFKILL_OP_CHANGE_ALL on
- * /dev/rfkill, which updates rfkill_global_states[] for all types.
+ * Returns true when every radio type is globally blocked.
+ * Android airplane mode blocks all radios via RFKILL_OP_CHANGE_ALL
+ * on /dev/rfkill, which sets rfkill_global_states[i].cur for every
+ * type; individual radio toggles only affect a single type.
  */
 bool rfkill_global_blocked(void)
 {
-	bool blocked;
+	bool blocked = true;
+	int i;
 
 	mutex_lock(&rfkill_global_mutex);
-	blocked = rfkill_global_states[RFKILL_TYPE_CELLULAR].cur;
+	for (i = 0; i < NUM_RFKILL_TYPES; i++) {
+		if (!rfkill_global_states[i].cur) {
+			blocked = false;
+			break;
+		}
+	}
 	mutex_unlock(&rfkill_global_mutex);
 
 	return blocked;

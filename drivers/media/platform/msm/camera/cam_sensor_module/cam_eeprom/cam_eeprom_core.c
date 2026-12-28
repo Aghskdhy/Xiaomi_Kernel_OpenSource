@@ -28,6 +28,7 @@ extern uint32_t hw_version_platform;
 #ifdef CONFIG_LDO_WL2866D
 extern int wl2866d_camera_power_up_eeprom(void);
 extern int wl2866d_camera_power_down_eeprom(void);
+extern int wl2866d_camera_dump_regs(void);
 #endif
 /**
  * cam_eeprom_read_memory() - read map data into buffer
@@ -1002,6 +1003,18 @@ static int32_t cam_eeprom_pkt_parse(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 			e_ctrl->bridge_intf.device_hdl);
 
 		e_ctrl->cam_eeprom_state = CAM_EEPROM_CONFIG;
+#ifdef CONFIG_LDO_WL2866D
+		if (e_ctrl->soc_info.index == 1) {
+			CAM_ERR(CAM_EEPROM,
+				"camdbg3 pre-read idx=1 sid=0x%x num_map=%d num_data=%d",
+				((e_ctrl->cal_data.map &&
+				  e_ctrl->cal_data.num_map > 0) ?
+					(unsigned int)e_ctrl->cal_data.map[0].saddr : 0),
+				e_ctrl->cal_data.num_map,
+				e_ctrl->cal_data.num_data);
+			wl2866d_camera_dump_regs();
+		}
+#endif
 		rc = cam_eeprom_read_memory(e_ctrl, &e_ctrl->cal_data);
 		if (rc) {
 			CAM_ERR(CAM_EEPROM,

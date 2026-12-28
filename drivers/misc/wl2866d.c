@@ -582,6 +582,27 @@ static int set_init_voltage(struct wl2866d_chip *chip)
 	return 0;
 }
 
+int wl2866d_camera_dump_regs(void)
+{
+	unsigned char v_dvdd1 = 0, v_dvdd2 = 0, v_avdd1 = 0, v_avdd2 = 0;
+	unsigned char v_enable = 0;
+	int rc = 0;
+
+	if (!camera_chip) {
+		pr_info("camdbg3 wl2866d regs: camera_chip NULL\n");
+		return -ENODEV;
+	}
+	rc |= wl2866d_i2c_read(camera_chip, 0x03, &v_dvdd1);
+	rc |= wl2866d_i2c_read(camera_chip, 0x04, &v_dvdd2);
+	rc |= wl2866d_i2c_read(camera_chip, 0x05, &v_avdd1);
+	rc |= wl2866d_i2c_read(camera_chip, 0x06, &v_avdd2);
+	rc |= wl2866d_i2c_read(camera_chip, 0x0E, &v_enable);
+	pr_info("camdbg3 wl2866d regs DVDD1(0x03)=0x%02x DVDD2(0x04)=0x%02x AVDD1(0x05)=0x%02x AVDD2(0x06)=0x%02x ENABLE(0x0E)=0x%02x rc=%d\n",
+		v_dvdd1, v_dvdd2, v_avdd1, v_avdd2, v_enable, rc);
+	return rc;
+}
+EXPORT_SYMBOL(wl2866d_camera_dump_regs);
+
 int wl2866d_camera_power_up_eeprom(void)
 {
     int ret = -1;

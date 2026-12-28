@@ -983,6 +983,35 @@ static int32_t cam_eeprom_pkt_parse(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 			e_ctrl->cal_data.num_data, power_info->power_setting_size,
 			power_info->power_down_setting_size);
 
+		if (e_ctrl->soc_info.index == 1) {
+			int32_t i;
+
+			CAM_ERR(CAM_EEPROM,
+				"camdbg4 idx1 seqdump sid=0x%x num_map=%d pwr_size=%d pd_size=%d",
+				((e_ctrl->cal_data.map &&
+				  e_ctrl->cal_data.num_map > 0) ?
+					(unsigned int)e_ctrl->cal_data.map[0].saddr : 0),
+				e_ctrl->cal_data.num_map,
+				power_info->power_setting_size,
+				power_info->power_down_setting_size);
+			for (i = 0; i < power_info->power_setting_size; i++)
+				CAM_ERR(CAM_EEPROM,
+					"camdbg4 idx1 pwr[%d] type=%d val=%u cfg=%ld delay=%u",
+					i,
+					(int32_t)power_info->power_setting[i].seq_type,
+					power_info->power_setting[i].seq_val,
+					power_info->power_setting[i].config_val,
+					power_info->power_setting[i].delay);
+			for (i = 0; i < power_info->power_down_setting_size; i++)
+				CAM_ERR(CAM_EEPROM,
+					"camdbg4 idx1 pd[%d] type=%d val=%u cfg=%ld delay=%u",
+					i,
+					(int32_t)power_info->power_down_setting[i].seq_type,
+					power_info->power_down_setting[i].seq_val,
+					power_info->power_down_setting[i].config_val,
+					power_info->power_down_setting[i].delay);
+		}
+
 		e_ctrl->cal_data.mapdata =
 			vzalloc(e_ctrl->cal_data.num_data);
 		if (!e_ctrl->cal_data.mapdata) {

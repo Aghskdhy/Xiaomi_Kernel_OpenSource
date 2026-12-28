@@ -2438,25 +2438,38 @@ int smblib_get_prop_usb_present(struct smb_charger *chg,
 int smblib_get_prop_usb_online(struct smb_charger *chg,
 			       union power_supply_propval *val)
 {
+	union power_supply_propval pval = {0, };
 	int rc = 0;
 	u8 stat;
 
-	if (get_client_vote_locked(chg->usb_icl_votable, USER_VOTER) == 0) {
-		val->intval = false;
-		return rc;
+	val->intval = false;
+	if (get_client_vote_locked(chg->usb_icl_votable, USER_VOTER) != 0) {
+		rc = smblib_read(chg, POWER_PATH_STATUS_REG, &stat);
+		if (rc < 0) {
+			smblib_err(chg, "Couldn't read POWER_PATH_STATUS rc=%d\n",
+				   rc);
+			return rc;
+		}
+		smblib_dbg(chg, PR_REGISTER, "POWER_PATH_STATUS = 0x%02x\n",
+			   stat);
+
+		val->intval = (stat & USE_USBIN_BIT) &&
+			      (stat & VALID_INPUT_POWER_SOURCE_STS_BIT);
+		if (val->intval)
+			return rc;
 	}
 
-	rc = smblib_read(chg, POWER_PATH_STATUS_REG, &stat);
-	if (rc < 0) {
-		smblib_err(chg, "Couldn't read POWER_PATH_STATUS rc=%d\n",
-			rc);
-		return rc;
-	}
-	smblib_dbg(chg, PR_REGISTER, "POWER_PATH_STATUS = 0x%02x\n",
-		   stat);
+	/*
+	 * The switch-charger input can be offline while a charge-pump
+	 * (parallel) charger feeds the battery from the same VBUS.
+	 * Fall back to cable presence, otherwise userspace (health HAL /
+	 * BatteryService) reports "no charger" while actually charging
+	 * and the charging UI indication disappears.
+	 */
+	rc = smblib_get_prop_usb_present(chg, &pval);
+	if (!rc)
+		val->intval = pval.intval;
 
-	val->intval = (stat & USE_USBIN_BIT) &&
-		      (stat & VALID_INPUT_POWER_SOURCE_STS_BIT);
 	return rc;
 }
 

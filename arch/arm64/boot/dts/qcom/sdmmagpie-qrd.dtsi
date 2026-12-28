@@ -18,6 +18,7 @@
 
 #include "sdmmagpie-sde-display.dtsi"
 #include "sdmmagpie-camera-sensor-qrd.dtsi"
+#include "haptic.dtsi"
 &soc {
 	fpc1020 {
 		compatible = "fpc,fpc1020";

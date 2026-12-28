@@ -1,0 +1,128 @@
+name: dump
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: URL firmware
+        required: true
+        default: https://cdnorg.d.miui.com/V14.0.2.0.SJGIDXM/surya_id_global_images_V14.0.2.0.SJGIDXM_20230703.0000.00_12.0_global_b21f8efb97.tgz
+
+permissions:
+  contents: write
+
+jobs:
+  dump:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Pasang alat
+        run: |
+          sudo apt-get update -o Acquire::Retries=5
+          sudo apt-get install -y -o Acquire::Retries=5 aria2 device-tree-compiler erofs-utils p7zip-full lz4 brotli cpio android-sdk-libsparse-utils
+          command -v simg2img
+          pip install --retries 5 setuptools dumpyara==1.0.10 aospdtgen==1.2.1 extract-dtb==1.2.3
+          for i in 1 2 3 4 5; do
+            rm -rf mkbootimg
+            git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg && break
+            sleep $((i * 20))
+          done
+          # cek semua alat sebelum download firmware yang besar
+          python mkbootimg/unpack_bootimg.py --help > /dev/null
+          python -m dumpyara --help > /dev/null
+          python -m aospdtgen --help > /dev/null
+          command -v dtc aria2c 7z fsck.erofs
+
+      - name: Download firmware
+        env:
+          URL: ${{ inputs.url }}
+        run: |
+          mkdir fw
+          aria2c -x8 -s8 --max-tries=10 --retry-wait=15 -d fw "$URL"
+          df -h .
+
+      - name: Dump firmware
+        run: |
+          FILE=$(find fw -type f | head -n1)
+          NAME=$(basename "$FILE" | sed -E 's/\.(zip|tgz|tar\.gz|tar|7z)$//I; s/[^A-Za-z0-9._-]+/-/g; s/\.\.+/./g; s/^[.-]+//; s/\.lock$//; s/[.-]+$//')
+          echo "BRANCH=${NAME:-firmware}" >> "$GITHUB_ENV"
+          mkdir tmp
+          TMPDIR="$PWD/tmp" python -m dumpyara "$FILE" -o dump
+          rm -rf fw tmp
+          df -h .
+
+      - name: Ambil spek kernel dan DTB
+        run: |
+          mkdir -p out/kernel out/dtb out/dtbo
+          BOOT=$(find dump -type f -name boot.img | head -n1)
+          test -n "$BOOT" || { echo "boot.img tidak ketemu"; find dump -maxdepth 3; exit 1; }
+          python mkbootimg/unpack_bootimg.py --boot_img "$BOOT" --out boot > out/kernel/boot-header.txt
+
+          python - <<'PY'
+          import re, zlib
+          data = open('boot/kernel', 'rb').read()
+          if data[:2] == b'\x1f\x8b':
+              data = zlib.decompressobj(31).decompress(data)
+          v = re.search(rb'Linux version \d[^\n\0]*', data)
+          if v:
+              open('out/kernel/version.txt', 'wb').write(v.group() + b'\n')
+          else:
+              print('::warning::versi kernel tidak terbaca')
+          i = data.find(b'IKCFG_ST')
+          if i >= 0:
+              open('out/kernel/stock.config', 'wb').write(zlib.decompressobj(31).decompress(data[i + 8:]))
+          else:
+              print('::warning::ikconfig tidak ada')
+          PY
+
+          # dtb bisa menempel di kernel, di boot (header v2), atau di dtbo.img
+          for f in boot/kernel boot/dtb; do
+            [ -f "$f" ] && extract-dtb "$f" -o "out/dtb/$(basename "$f")" || true
+          done
+          DTBO=$(find dump -type f -name dtbo.img | head -n1)
+          [ -n "$DTBO" ] && extract-dtb "$DTBO" -o out/dtbo || true
+
+          find out/dtb out/dtbo -type f -name '*.dtb' | while read -r d; do
+            dtc -q -I dtb -O dts -o "${d%.dtb}.dts" "$d" || echo "::warning::gagal decompile $d"
+          done
+          find out/dtb out/dtbo -type f ! -name '*.dts' ! -name '*.dtb' -delete
+
+      - name: Buat device tree
+        run: python -m aospdtgen dump -o out/device-tree || echo "::warning::aospdtgen gagal, spek kernel tetap disimpan"
+
+      - name: Bersihkan nama file
+        run: |
+          find out -depth -name '*["<>|:*?]*' -print0 |
+          while IFS= read -r -d '' f; do
+            b=${f##*/}
+            mv -- "$f" "${f%/*}/${b//[\"<>|:*?]/_}"
+          done
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: spek-kernel-device-tree
+          path: out/
+          if-no-files-found: error
+
+      - name: Commit hasil dump ke repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p spek-surya
+          cp -a out/. spek-surya/
+          git add spek-surya
+          if git diff --cached --quiet; then
+            echo "Tidak ada perubahan spek-surya/ untuk di-commit"
+          else
+            git commit -m "Dump spek kernel surya $(date -u +%Y-%m-%d)"
+            git push origin HEAD:${{ github.ref_name }}
+          fi

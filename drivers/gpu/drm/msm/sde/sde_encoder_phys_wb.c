@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015-2019 The Linux Foundation. All rights reserved.
+ * Copyright (c) 2015-2020 The Linux Foundation. All rights reserved.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -1680,13 +1680,13 @@ static int sde_encoder_phys_wb_init_debugfs(
 
 	if (!debugfs_create_u32("wbdone_timeout", 0600,
 			debugfs_root, &wb_enc->wbdone_timeout)) {
-		SDE_ERROR("failed to create debugfs/wbdone_timeout\n");
+		pr_debug("failed to create debugfs/wbdone_timeout\n");
 		return -ENOMEM;
 	}
 
 	if (!debugfs_create_u32("bypass_irqreg", 0600,
 			debugfs_root, &wb_enc->bypass_irqreg)) {
-		SDE_ERROR("failed to create debugfs/bypass_irqreg\n");
+		pr_debug("failed to create debugfs/bypass_irqreg\n");
 		return -ENOMEM;
 	}
 

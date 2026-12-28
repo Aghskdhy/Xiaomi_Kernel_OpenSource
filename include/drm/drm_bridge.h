@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2016 Intel Corporation
- * Copyright (C) 2020 XiaoMi, Inc.
+ *
  * Permission to use, copy, modify, distribute, and sell this software and its
  * documentation for any purpose is hereby granted without fee, provided that
  * the above copyright notice appear in all copies and that both that copyright
@@ -177,7 +177,7 @@ struct drm_bridge_funcs {
 	 * or &drm_encoder_helper_funcs.dpms hook.
 	 *
 	 * The bridge must assume that the display pipe (i.e. clocks and timing
-	 * singals) feeding it is no longer running when this callback is
+	 * signals) feeding it is no longer running when this callback is
 	 * called.
 	 *
 	 * The post_disable callback is optional.
@@ -236,7 +236,6 @@ struct drm_bridge_funcs {
 	 * The enable callback is optional.
 	 */
 	void (*enable)(struct drm_bridge *bridge);
-
 	void (*disp_param_set)(struct drm_bridge *bridge, int cmd);
 	ssize_t (*disp_param_get)(struct drm_bridge *bridge, char *buf);
 	int (*disp_get_panel_info)(struct drm_bridge *bridge, char *name);

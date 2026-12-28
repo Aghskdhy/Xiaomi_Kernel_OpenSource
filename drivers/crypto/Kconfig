@@ -634,6 +634,8 @@ config CRYPTO_DEV_OTA_CRYPTO
 	  module will be called ota_crypto. Please select Y here
 	  to enable.
 
+source "drivers/crypto/msm/Kconfig"
+
 config CRYPTO_DEV_VMX
 	bool "Support for VMX cryptographic acceleration instructions"
 	depends on PPC64 && VSX
@@ -770,9 +772,5 @@ config CRYPTO_DEV_ARTPEC6
 	  of Axis ARTPEC SoCs.
 
 	  To compile this driver as a module, choose M here.
-
-if ARCH_QCOM
-source drivers/crypto/msm/Kconfig
-endif
 
 endif # CRYPTO_HW

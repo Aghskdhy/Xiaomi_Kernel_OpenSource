@@ -5,7 +5,7 @@
  *               does not allow adding attributes.
  *
  * Copyright (c) 2004 Jon Smirl <jonsmirl@gmail.com>
- * Copyright (C) 2020 XiaoMi, Inc.
+ * Copyright (c) 2003-2004 Greg Kroah-Hartman <greg@kroah.com>
  * Copyright (c) 2003-2004 IBM Corp.
  *
  * This file is released under the GPLv2
@@ -230,7 +230,6 @@ static ssize_t modes_show(struct device *device,
 	return written;
 }
 
-
 extern int drm_get_panel_info(struct drm_bridge *bridge, char *name);
 static ssize_t panel_info_show(struct device *device,
 			    struct device_attribute *attr,
@@ -261,12 +260,10 @@ static ssize_t panel_info_show(struct device *device,
 	return written;
 }
 
-
-
 void drm_bridge_disp_param_set(struct drm_bridge *bridge, int cmd);
 static ssize_t disp_param_store(struct device *device,
-			   struct device_attribute *attr,
-			   const char *buf, size_t count)
+    struct device_attribute *attr,
+	const char *buf, size_t count)
 {
 	int param;
 	struct drm_connector *connector = NULL;
@@ -319,26 +316,20 @@ static ssize_t disp_param_show(struct device *device,
 	return ret;
 }
 
-extern ssize_t smart_fps_value_show(struct device *device,
-			   struct device_attribute *attr,
-			   char *buf);
-
 static DEVICE_ATTR_RW(status);
 static DEVICE_ATTR_RO(enabled);
+static DEVICE_ATTR_RW(disp_param);
 static DEVICE_ATTR_RO(dpms);
 static DEVICE_ATTR_RO(modes);
-static DEVICE_ATTR_RW(disp_param);
 static DEVICE_ATTR_RO(panel_info);
-static DEVICE_ATTR_RO(smart_fps_value);
 
 static struct attribute *connector_dev_attrs[] = {
 	&dev_attr_status.attr,
 	&dev_attr_enabled.attr,
+	&dev_attr_disp_param.attr,
 	&dev_attr_dpms.attr,
 	&dev_attr_modes.attr,
-	&dev_attr_disp_param.attr,
 	&dev_attr_panel_info.attr,
-	&dev_attr_smart_fps_value.attr,
 	NULL
 };
 

@@ -1889,14 +1889,15 @@ static int rpmh_regulator_probe(struct platform_device *pdev)
 
 	aggr_vreg->addr = cmd_db_get_addr(aggr_vreg->resource_name);
 	if (!aggr_vreg->addr) {
-		aggr_vreg_err(aggr_vreg, "could not find RPMh address for resource\n");
+		dev_dbg(dev, "no RPMh address for resource %s\n",
+			aggr_vreg->resource_name);
 		return -ENODEV;
 	}
 
 	sid = cmd_db_get_slave_id(aggr_vreg->resource_name);
 	if (sid < 0) {
-		aggr_vreg_err(aggr_vreg, "could not find RPMh slave id for resource, rc=%d\n",
-			sid);
+		dev_dbg(dev, "no RPMh slave id for resource %s, rc=%d\n",
+			aggr_vreg->resource_name, sid);
 		return sid;
 	}
 

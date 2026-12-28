@@ -125,3 +125,15 @@ all.config
 
 # fetched Android config fragments
 kernel/configs/android-*.cfg
+
+#
+#Ignoring Android.bp link file
+#
+Android.bp
+/AnyKernel3-*.zip
+/Image.gz-dtb
+/dtb.img
+/dtbo.img
+/Image.gz
+/build.log
+.build-tools/

@@ -130,40 +130,36 @@ const uint16_t gesture_key_array[] = {
 };
 #endif
 
-#ifdef CONFIG_MTK_SPI
-const struct mt_chip_conf spi_ctrdata = {
-	.setuptime = 25,
-	.holdtime = 25,
-	.high_time = 5,	/* 10MHz (SPI_SPEED=100M / (high_time+low_time(10ns)))*/
-	.low_time = 5,
-	.cs_idletime = 2,
-	.ulthgh_thrsh = 0,
-	.cpol = 0,
-	.cpha = 0,
-	.rx_mlsb = 1,
-	.tx_mlsb = 1,
-	.tx_endian = 0,
-	.rx_endian = 0,
-	.com_mod = DMA_TRANSFER,
-	.pause = 0,
-	.finish_intr = 1,
-	.deassert = 0,
-	.ulthigh = 0,
-	.tckdly = 0,
-};
-#endif
-
-#ifdef CONFIG_SPI_MT65XX
-const struct mtk_chip_config spi_ctrdata = {
-    .rx_mlsb = 1,
-    .tx_mlsb = 1,
-    .cs_pol = 0,
-};
-#endif
-
 static uint8_t bTouchIsAwake;
 static uint8_t open_pocket_fail;
 static uint8_t close_pocket_fail;
+
+static int lyb_override = 0;
+module_param(lyb_override, int, 0644);
+
+static int lyb_ts_param = 0;
+module_param(lyb_ts_param, int, 0644);
+
+static int lyb_angle_callback = 270;
+module_param(lyb_angle_callback, int, 0644);
+
+static int lyb_palm_status = 0;
+module_param(lyb_palm_status, int, 0644);
+
+static int lyb_touch_game_mode = 1;
+module_param(lyb_touch_game_mode, int, 0644);
+
+static int lyb_touch_active_mode = 1;
+module_param(lyb_touch_active_mode, int, 0644);
+
+static int lyb_touch_up_thresh = 41;
+module_param(lyb_touch_up_thresh, int, 0644);
+
+static int lyb_touch_tolerance = 255;
+module_param(lyb_touch_tolerance, int, 0644);
+
+static int lyb_touch_edge = 1;
+module_param(lyb_touch_edge, int, 0644);
 
 #if WAKEUP_GESTURE
 #define WAKEUP_OFF 4
@@ -186,6 +182,13 @@ static int32_t nvt_ts_suspend(struct device *dev);
 
 typedef int(*touchpanel_recovery_cb_p_t)(void);
 extern int set_touchpanel_recovery_callback(touchpanel_recovery_cb_p_t cb);
+
+/* phoenix-r-oss has no touchpanel recovery framework; registraion stubbed */
+int set_touchpanel_recovery_callback(touchpanel_recovery_cb_p_t cb)
+{
+	(void)cb;
+	return 0;
+}
 
 /* Fix Touch/Fingerprint wakeup crash issue */
 int nvt_ts_recovery_callback(void)
@@ -313,6 +316,21 @@ static inline int32_t spi_read_write(struct spi_device *client, uint8_t *buf, si
 	spi_message_init(&m);
 	spi_message_add_tail(&t, &m);
 	return spi_sync(client, &m);
+}
+
+static void nvt_pm_qos(bool enable)
+{
+	if (unlikely(!pm_qos_request_active(&ts->pm_touch_req)) || 
+		unlikely(!pm_qos_request_active(&ts->pm_spi_req)))
+		return;
+
+	if (enable) {
+		pm_qos_update_request(&ts->pm_touch_req, 100);
+		pm_qos_update_request(&ts->pm_spi_req, 100);
+	} else {
+		pm_qos_update_request(&ts->pm_touch_req, PM_QOS_DEFAULT_VALUE);
+		pm_qos_update_request(&ts->pm_spi_req, PM_QOS_DEFAULT_VALUE);
+	}
 }
 
 /*******************************************************
@@ -786,11 +804,11 @@ info_retry:
 #ifdef CHECK_TOUCH_VENDOR
 	switch (ts->touch_vendor_id) {
 	case TP_VENDOR_HUAXING:
-		snprintf(tp_info_buf, PAGE_SIZE, "[Vendor]huaxing,[FW]0x%02x,[IC]nt36672c\n", ts->fw_ver);
+		snprintf(tp_info_buf, sizeof(tp_info_buf), "[Vendor]huaxing,[FW]0x%02x,[IC]nt36672c\n", ts->fw_ver);
 		update_lct_tp_info(tp_info_buf, NULL);
 		break;
 	case TP_VENDOR_TIANMA:
-		snprintf(tp_info_buf, PAGE_SIZE, "[Vendor]tianma,[FW]0x%02x,[IC]nt36672c\n", ts->fw_ver);
+		snprintf(tp_info_buf, sizeof(tp_info_buf), "[Vendor]tianma,[FW]0x%02x,[IC]nt36672c\n", ts->fw_ver);
 		update_lct_tp_info(tp_info_buf, NULL);
 		break;
 	}
@@ -1344,7 +1362,6 @@ int32_t nvt_check_palm(uint8_t input_id, uint8_t *data)
 /*2020.2.28 longcheer taocheng add for pocket mode end*/
 #endif
 
-#define POINT_DATA_LEN 65
 /*******************************************************
 Description:
 	Novatek touchscreen work function.
@@ -1352,8 +1369,11 @@ Description:
 return:
 	n.a.
 *******************************************************/
-static irqreturn_t nvt_ts_work_func(int irq, void *data)
+#define POINT_DATA_LEN 65
+static void nvt_ts_worker(struct work_struct *work)
 {
+	struct nvt_ts_data *ts = container_of(work, struct nvt_ts_data, irq_work);
+
 	int32_t ret = -1;
 	uint8_t point_data[POINT_DATA_LEN + 1 + DUMMY_BYTES] = {0};
 	uint32_t position = 0;
@@ -1374,12 +1394,13 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
 		ret = wait_for_completion_timeout(&ts->dev_pm_suspend_completion, msecs_to_jiffies(700));
 		if (!ret) {
 			NVT_ERR("system(spi bus) can't finished resuming procedure, skip it");
-			return IRQ_HANDLED;
+			return;
 		}
 	}
 #endif
 #endif
 
+	nvt_pm_qos(true);
 	mutex_lock(&ts->lock);
 
 	ret = CTP_SPI_READ(ts->client, point_data, POINT_DATA_LEN + 1);
@@ -1422,11 +1443,10 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
 	}
 #endif
 #if WAKEUP_GESTURE
-	if (bTouchIsAwake == 0) {
+	if (unlikely(!bTouchIsAwake)) {
 		//input_id = (uint8_t)(point_data[1] >> 3);
 		nvt_ts_wakeup_gesture_report(input_id, point_data);
-		mutex_unlock(&ts->lock);
-		return IRQ_HANDLED;
+		goto XFER_ERROR;
 	}
 #endif
 	finger_cnt = 0;
@@ -1505,7 +1525,6 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
 
 #if LCT_TP_PALM_EN
 	//nvt_check_palm(input_id, point_data);
-	//mutex_unlock(&ts->lock);
 	//return IRQ_HANDLED;
 #endif
 
@@ -1524,13 +1543,25 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
 		}
 	}
 #endif
-
 	input_sync(ts->input_dev);
 
 XFER_ERROR:
-
 	mutex_unlock(&ts->lock);
+	nvt_pm_qos(false);
+	return;
+}
 
+/*******************************************************
+Description:
+	Novatek touchscreen irq handler.
+
+return:
+	n.a.
+*******************************************************/
+static irqreturn_t nvt_ts_work_func(int irq, void *data)
+{
+	struct nvt_ts_data *ts = data;
+	queue_work(ts->coord_workqueue, &ts->irq_work);
 	return IRQ_HANDLED;
 }
 
@@ -2070,8 +2101,7 @@ static void nvt_init_touchmode_data(void)
 	return;
 }
 
-
-static int nvt_set_cur_value(int nvt_mode, int nvt_value)
+static int nvt_set_cur_value_actual(int nvt_mode, int nvt_value)
 {
 
 	uint8_t nvt_game_value[2] = {0};
@@ -2124,13 +2154,30 @@ static int nvt_set_cur_value(int nvt_mode, int nvt_value)
 	case Touch_Tolerance:
 		/* jitter 0,1,2,3,4,5 = default,weakest,weak,mediea,strong,strongest*/
 		temp_value = xiaomi_touch_interfaces.touch_mode[Touch_Tolerance][SET_CUR_VALUE];
-		if (temp_value >= 0 && temp_value <= 80)
-			reg_value = 0;
-		else if (temp_value > 80 && temp_value <= 150)
-			reg_value = 1;
-		else if (temp_value > 150 && temp_value <= 255)
-			reg_value = 2;
-
+		if (lyb_ts_param == 1)
+		{
+			// expose more values
+			if (temp_value >= 0 && temp_value <= 80)
+				reg_value = 0;
+			else if (temp_value > 80 && temp_value <= 150)
+				reg_value = 1;
+			else if (temp_value > 150 && temp_value <= 200)
+				reg_value = 2;
+			else if (temp_value > 200 && temp_value <= 225)
+				reg_value = 3;
+			else if (temp_value > 225 && temp_value <= 235)
+				reg_value = 4;
+			else if (temp_value > 235 && temp_value <= 255)
+				reg_value = 5;
+		} else {
+			// default behaviour
+			if (temp_value >= 0 && temp_value <= 80)
+				reg_value = 0;
+			else if (temp_value > 80 && temp_value <= 150)
+				reg_value = 1;
+			else if (temp_value > 150 && temp_value <= 255)
+				reg_value = 2;
+		}
 		nvt_game_value[0] = 0x70;
 		nvt_game_value[1] = reg_value;
 		break;
@@ -2176,6 +2223,14 @@ static int nvt_set_cur_value(int nvt_mode, int nvt_value)
 			NVT_ERR("change game mode fail");
 		}
 	}
+	return 0;
+}
+
+static int nvt_set_cur_value(int nvt_mode, int nvt_value)
+{
+	// make sure userspace didn't set anything when overriden
+	if (lyb_override != 2)
+		return nvt_set_cur_value_actual(nvt_mode, nvt_value);
 	return 0;
 }
 
@@ -2306,18 +2361,6 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 		NVT_ERR("Failed to perform SPI setup\n");
 		goto err_spi_setup;
 	}
-
-#ifdef CONFIG_MTK_SPI
-    /* old usage of MTK spi API */
-    memcpy(&ts->spi_ctrl, &spi_ctrdata, sizeof(struct mt_chip_conf));
-    ts->client->controller_data = (void *)&ts->spi_ctrl;
-#endif
-
-#ifdef CONFIG_SPI_MT65XX
-    /* new usage of MTK spi API */
-    memcpy(&ts->spi_ctrl, &spi_ctrdata, sizeof(struct mtk_chip_config));
-    ts->client->controller_data = (void *)&ts->spi_ctrl;
-#endif
 
 	NVT_LOG("mode=%d, max_speed_hz=%d\n", ts->client->mode, ts->client->max_speed_hz);
 
@@ -2456,6 +2499,16 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 		}
 	}
 
+	ts->pm_spi_req.type = PM_QOS_REQ_AFFINE_IRQ;
+	ts->pm_spi_req.irq = geni_spi_get_master_irq(client);
+	pm_qos_add_request(&ts->pm_spi_req, PM_QOS_CPU_DMA_LATENCY,
+		PM_QOS_DEFAULT_VALUE);
+
+	ts->pm_touch_req.type = PM_QOS_REQ_AFFINE_IRQ;
+	ts->pm_touch_req.irq = client->irq;
+	pm_qos_add_request(&ts->pm_touch_req, PM_QOS_CPU_DMA_LATENCY,
+		PM_QOS_DEFAULT_VALUE);
+
 #if WAKEUP_GESTURE
 	device_init_wakeup(&ts->input_dev->dev, 1);
 #endif
@@ -2558,19 +2611,24 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 		NVT_LOG("init_lct_tp_palm Succeeded!");
 	}
 #endif
-
-#if defined(CONFIG_FB)
+	ts->coord_workqueue = alloc_workqueue("nvt_ts_workqueue", WQ_HIGHPRI, 0);
+	if (!ts->coord_workqueue) {
+		NVT_ERR("create nvt_ts_workqueue fail");
+		ret = -ENOMEM;
+		goto err_create_nvt_ts_workqueue_failed;
+	}
+	INIT_WORK(&ts->irq_work, nvt_ts_worker);
 	ts->workqueue = create_singlethread_workqueue("nvt_ts_workqueue");
 	if (!ts->workqueue) {
 		NVT_ERR("create nvt_ts_workqueue fail");
 		ret = -ENOMEM;
 		goto err_create_nvt_ts_workqueue_failed;
 	}
+#if defined(CONFIG_FB)
 	INIT_WORK(&ts->resume_work, nvt_ts_resume_work);
 #ifdef _MSM_DRM_NOTIFY_H_
 	ts->drm_notif.notifier_call = nvt_drm_notifier_callback;
-	ret = drm_register_client(&ts->drm_notif);
-	//ret = msm_drm_register_client(&ts->drm_notif);
+	ret = msm_drm_register_client(&ts->drm_notif);
 	if (ret) {
 		NVT_ERR("register drm_notifier failed. ret=%d\n", ret);
 		goto err_register_drm_notif_failed;
@@ -2655,15 +2713,15 @@ err_class_create:
 	class_destroy(ts->nvt_tp_class);
 	ts->nvt_tp_class = NULL;
 
-#if defined(CONFIG_FB)
 err_create_nvt_ts_workqueue_failed:
+	if (ts->coord_workqueue)
+		destroy_workqueue(ts->coord_workqueue);
+#if defined(CONFIG_FB)
 	if (ts->workqueue)
 		destroy_workqueue(ts->workqueue);
 #ifdef _MSM_DRM_NOTIFY_H_
-	if (drm_unregister_client(&ts->drm_notif))
+	if (msm_drm_unregister_client(&ts->drm_notif))
 		NVT_ERR("Error occurred while unregistering drm_notifier.\n");
-	//if (msm_drm_unregister_client(&ts->drm_notif))
-	//	NVT_ERR("Error occurred while unregistering drm_notifier.\n");
 err_register_drm_notif_failed:
 #else
 	if (fb_unregister_client(&ts->fb_notif))
@@ -2774,14 +2832,16 @@ static int32_t nvt_ts_remove(struct spi_device *client)
 {
 	NVT_LOG("Removing driver...\n");
 
+	pm_qos_remove_request(&ts->pm_touch_req);
+	pm_qos_remove_request(&ts->pm_spi_req);
+	if (ts->coord_workqueue)
+		destroy_workqueue(ts->coord_workqueue);
 #if defined(CONFIG_FB)
 	if (ts->workqueue)
 		destroy_workqueue(ts->workqueue);
 #ifdef _MSM_DRM_NOTIFY_H_
-	if (drm_unregister_client(&ts->drm_notif))
+	if (msm_drm_unregister_client(&ts->drm_notif))
 		NVT_ERR("Error occurred while unregistering drm_notifier.\n");
-	//if (msm_drm_unregister_client(&ts->drm_notif))
-	//	NVT_ERR("Error occurred while unregistering drm_notifier.\n");
 #else
 	if (fb_unregister_client(&ts->fb_notif))
 		NVT_ERR("Error occurred while unregistering fb_notifier.\n");
@@ -2881,10 +2941,8 @@ static void nvt_ts_shutdown(struct spi_device *client)
 	if (ts->workqueue)
 		destroy_workqueue(ts->workqueue);
 #ifdef _MSM_DRM_NOTIFY_H_
-	if (drm_unregister_client(&ts->drm_notif))
+	if (msm_drm_unregister_client(&ts->drm_notif))
 		NVT_ERR("Error occurred while unregistering drm_notifier.\n");
-	//if (msm_drm_unregister_client(&ts->drm_notif))
-	//	NVT_ERR("Error occurred while unregistering drm_notifier.\n");
 #else
 	if (fb_unregister_client(&ts->fb_notif))
 		NVT_ERR("Error occurred while unregistering fb_notifier.\n");
@@ -3026,6 +3084,23 @@ static int32_t nvt_ts_suspend(struct device *dev)
 	return 0;
 }
 
+void lyb_apply_changes()
+{
+	if (lyb_override >= 1)	{
+		// 1 == AOSP with touch profile
+		lct_tp_set_screen_angle_callback(lyb_angle_callback);
+		if (lyb_override >= 2)	{
+			// 2 == AOSP without touch profile
+			set_lct_tp_palm_status((lyb_palm_status == 0));
+			nvt_set_cur_value_actual(Touch_Game_Mode, lyb_touch_game_mode);
+			nvt_set_cur_value_actual(Touch_Active_MODE, lyb_touch_active_mode);
+			nvt_set_cur_value_actual(Touch_UP_THRESHOLD, lyb_touch_up_thresh);
+			nvt_set_cur_value_actual(Touch_Tolerance, lyb_touch_tolerance);
+			nvt_set_cur_value_actual(Touch_Edge_Filter, lyb_touch_edge);
+		}
+	}
+}
+
 /*******************************************************
 Description:
 	Novatek touchscreen driver resume function.
@@ -3118,6 +3193,7 @@ static int32_t nvt_ts_resume(struct device *dev)
 		lct_nvt_tp_palm_callback(true);
 	}
 #endif
+	lyb_apply_changes();
 
 	return 0;
 }
@@ -3165,14 +3241,14 @@ static int nvt_drm_notifier_callback(struct notifier_block *self, unsigned long 
 
 	if (evdata->data && ts) {
 		blank = evdata->data;
-		if (event == DRM_EARLY_EVENT_BLANK) {
-			if (*blank == DRM_BLANK_POWERDOWN) {
+		if (event == MSM_DRM_EARLY_EVENT_BLANK) {
+			if (*blank == MSM_DRM_BLANK_POWERDOWN) {
 				NVT_LOG("event=%lu, *blank=%d\n", event, *blank);
 				cancel_work_sync(&ts->resume_work);
 				nvt_ts_suspend(&ts->client->dev);
 			}
-		} else if (event == DRM_EVENT_BLANK) {
-			if (*blank == DRM_BLANK_UNBLANK) {
+		} else if (event == MSM_DRM_EVENT_BLANK) {
+			if (*blank == MSM_DRM_BLANK_UNBLANK) {
 				NVT_LOG("event=%lu, *blank=%d\n", event, *blank);
 				//nvt_ts_resume(&ts->client->dev);
 				queue_work(ts->workqueue, &ts->resume_work);
@@ -3288,6 +3364,7 @@ static struct spi_driver nvt_spi_driver = {
 #ifdef CONFIG_OF
 		.of_match_table = nvt_match_table,
 #endif
+	.probe_type = PROBE_PREFER_ASYNCHRONOUS,
 	},
 };
 
@@ -3303,6 +3380,7 @@ static int32_t __init nvt_driver_init(void)
 	int32_t ret = 0;
 
 	NVT_LOG("start\n");
+
 #ifdef CHECK_TOUCH_VENDOR
 	//Check TP vendor
 	if (IS_ERR_OR_NULL(saved_command_line)) {
@@ -3359,8 +3437,7 @@ static void __exit nvt_driver_exit(void)
 	spi_unregister_driver(&nvt_spi_driver);
 }
 
-//late_initcall(nvt_driver_init);
-module_init(nvt_driver_init);
+device_initcall(nvt_driver_init);
 module_exit(nvt_driver_exit);
 
 MODULE_DESCRIPTION("Novatek Touchscreen Driver");

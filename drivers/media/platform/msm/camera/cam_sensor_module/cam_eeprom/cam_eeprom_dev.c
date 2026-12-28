@@ -1,5 +1,6 @@
 /* Copyright (c) 2017-2018, The Linux Foundation. All rights reserved.
- * Copyright (C) 2020 XiaoMi, Inc.
+ * Copyright (C) 2021 XiaoMi, Inc.
+ *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
  * only version 2 as published by the Free Software Foundation.
@@ -15,6 +16,10 @@
 #include "cam_eeprom_soc.h"
 #include "cam_eeprom_core.h"
 #include "cam_debug_util.h"
+
+#include <soc/qcom/socinfo.h>
+
+uint32_t hw_version_platform;
 
 static long cam_eeprom_subdev_ioctl(struct v4l2_subdev *sd,
 	unsigned int cmd, void *arg)
@@ -44,7 +49,7 @@ static int cam_eeprom_subdev_close(struct v4l2_subdev *sd,
 		CAM_ERR(CAM_EEPROM, "e_ctrl ptr is NULL");
 			return -EINVAL;
 	}
-    CAM_DBG(CAM_EEPROM, "xyz eeprom %s %d", __func__, __LINE__);
+
 	mutex_lock(&(e_ctrl->eeprom_mutex));
 	cam_eeprom_shutdown(e_ctrl);
 	mutex_unlock(&(e_ctrl->eeprom_mutex));
@@ -579,6 +584,9 @@ static int __init cam_eeprom_driver_init(void)
 		CAM_ERR(CAM_EEPROM, "i2c_add_driver failed rc = %d", rc);
 		return rc;
 	}
+
+	hw_version_platform = get_hw_version_platform();
+	CAM_ERR(CAM_EEPROM, "hw_version_platform = %d", hw_version_platform);
 
 	return rc;
 }

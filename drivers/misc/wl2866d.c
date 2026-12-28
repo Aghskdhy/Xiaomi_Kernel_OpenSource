@@ -12,23 +12,25 @@
 #include <linux/gpio.h>
 #include <linux/pm.h>
 #include <linux/regulator/consumer.h>
-
+#include <linux/mutex.h>
 
 
 #define WL2866D_ID  0x64
 #define WL2866D_ID1  0x55
 #define AW_I2C_RETRIES 2
 #define AW_I2C_RETRY_DELAY 2
-//#ifdef __XIAOMI_CAMERA__
+
 struct wl2866d_chip *camera_chip;
-//#endif
+
 static const struct  wl2866d_map  wl2866d_on_config[] = {
-	{0x03, 0x55},
-	{0x04, 0x55},
+	{0x03, 0x64},
+	{0x04, 0x4B},
 	{0x05, 0x80},
-	{0x06, 0x88},
+	{0x06, 0x78},
 	{0x0E, 0x0F},
 	{0x0E, 0x00},
+	{0x02, 0x8F},
+	{0x02, 0x00},
 };
 
 
@@ -81,206 +83,276 @@ int wl2866d_camera_power_down_all()
     int ret = -1;
 	ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[VOL_ENABLE].reg, 0);//bit1
 	if (ret < 0) {
-		pr_err("xyz wl2866d set enable failed\n");
+		pr_err("wl2866d set enable failed\n");
 		return ret;
 	}
     return ret;
 }
 
-//#ifdef __XIAOMI_CAMERA__
 //bit0:DVDD1, bit1:DVDD2, bit2:AVDD1, bit3:AVDD2
-//{0x03, 0x55}, OUT_DVDD1
-//{0x04, 0x55}, OUT_DVDD2
+//{0x03, 0x64}, OUT_DVDD1
+//{0x04, 0x4B}, OUT_DVDD2
 //{0x05, 0x80}, OUT_AVDD1
-//{0x06, 0x88}, OUT_AVDD2
+//{0x06, 0x78}, OUT_AVDD2
 //{0x0E, 0x0F}, VOL_ENABLE
 //{0x0E, 0x00}, VOL_DISABLE
-int wl2866d_camera_power_up(uint16_t camera_id)
+int wl2866d_camera_power_up(int out_iotype)
 {
 	int ret = -1;
 	unsigned char reg_val = 0;
-
-	if (0 == camera_id) {
-		//camera_id 0 --> imx682
-		pr_err("xyz wide:imx682 camera_id=[%d] power up\n", camera_id);
-		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[OUT_DVDD2].reg, 0x55);//bit1
-		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[OUT_AVDD2].reg, 0x88);//bit3
+	struct mutex wl2866d_mutex;
+	mutex_init(&wl2866d_mutex);
+	if(camera_chip == NULL)
+	{
+		pr_err("wl2866d probe fail the camera_chip is NULL\n");
+		return ret;
+	}
+	switch (out_iotype) {
+	case OUT_DVDD1:
+		//macro ov5675
+		pr_err("wl2866d ultra & macro: wl2866 out put type is [%d]", out_iotype);
+		mutex_lock(&wl2866d_mutex);
+		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[OUT_DVDD1].reg, 0x64);//bit0
 		if (ret < 0) {
-			pr_err("xyz wl2866d set avdd2/dvdd2 failed\n");
-			return ret;
+			mutex_unlock(&wl2866d_mutex);
+			pr_err("wl2866d set dvdd1 failed\n");
+			break;
 		}
 
 		ret = wl2866d_i2c_read(camera_chip, wl2866d_on_config[VOL_ENABLE].reg, &reg_val);
 		if (ret < 0) {
-			pr_err("xyz wl2866d read enable failed\n");
-			return ret;
+			mutex_unlock(&wl2866d_mutex);
+			pr_err("wl2866d read enable failed\n");
+			break;
 		}
 
-		pr_err("xyz before set enable value = 0x%x\n", reg_val);
-		reg_val |= 0b1010;//bit1,bit3
-		pr_err("xyz after  set enable value = 0x%x\n", reg_val);
+		pr_err("wl2866d before set enable value = 0x%x\n", reg_val);
+		reg_val |= 0b0001;//bit 0
+		pr_err("wl2866d after  set enable value = 0x%x\n", reg_val);
+
+		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[VOL_ENABLE].reg, reg_val);//bit0
+		if (ret < 0) {
+			mutex_unlock(&wl2866d_mutex);
+			pr_err("wl2866d set enable failed\n");
+			break;
+		}
+		mutex_unlock(&wl2866d_mutex);
+		pr_err("wl2866d set OUT_DVDD1 success!");
+		break;
+
+	case OUT_DVDD2:
+ 		//front imx471
+		pr_err("wl2866d imx471: wl2866 out put type is [%d]", out_iotype);
+		mutex_lock(&wl2866d_mutex);
+		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[OUT_DVDD2].reg, 0x4B);//bit1
+		if (ret < 0) {
+			mutex_unlock(&wl2866d_mutex);
+			pr_err("wl2866d set dvdd2 failed\n");
+			break;
+		}
+
+		ret = wl2866d_i2c_read(camera_chip, wl2866d_on_config[VOL_ENABLE].reg, &reg_val);
+		if (ret < 0) {
+			mutex_unlock(&wl2866d_mutex);
+			pr_err("xyz wl2866d read enable failed\n");
+			break;
+		}
+		pr_err("wl2866d before set enable value = 0x%x\n", reg_val);
+		reg_val |= 0b0010;//bit1
+		pr_err("wl2866d after  set enable value = 0x%x\n", reg_val);
 
 		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[VOL_ENABLE].reg, reg_val);//bit1
 		if (ret < 0) {
-			pr_err("xyz wl2866d set enable failed\n");
-			return ret;
+			mutex_unlock(&wl2866d_mutex);
+			pr_err("wl2866d set enable failed\n");
+			break;
 		}
-	}
-	else if ((1 == camera_id) || (2 == camera_id) || (4 == camera_id)) {
-		//camera_id 2 --> s5k3t2
-		//camera_id 1 --> ov02b1b/gc02m1b
-		//camera_id 4 --> hi259
-		if (2 == camera_id) {
-			pr_err("xyz front:s5k3t2 camera_id=[%d] power up\n", camera_id);
-		} else if(1 == camera_id) {
-			pr_err("xyz depth:ov02b1b/gc02m1b camera_id=[%d] power up\n", camera_id);
-		} else if(4 == camera_id) {
-			pr_err("xyz macro:hi259 camera_id=[%d] power up\n", camera_id);
-		}
+		mutex_unlock(&wl2866d_mutex);
+		pr_err("wl2866d set OUT_DVDD2 success!");
+		break;
+
+	case OUT_AVDD1:
+		//wide s5kgw3/s5khm2
+		pr_err("wl2866d wide: wl2866 out put type is [%d]", out_iotype);
+		mutex_lock(&wl2866d_mutex);
 		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[OUT_AVDD1].reg, 0x80);//bit2
 		if (ret < 0) {
-			pr_err("xyz wl2866d set avdd1 failed\n");
-			return ret;
+			mutex_unlock(&wl2866d_mutex);
+			pr_err("wl2866d set avdd1 failed\n");
+			break;
 		}
 
 		ret = wl2866d_i2c_read(camera_chip, wl2866d_on_config[VOL_ENABLE].reg, &reg_val);
 		if (ret < 0) {
-			pr_err("xyz wl2866d read enable failed\n");
-			return ret;
+			mutex_unlock(&wl2866d_mutex);
+			pr_err("wl2866d read enable failed\n");
+			break;
 		}
 
-		pr_err("xyz before set enable value = 0x%x\n", reg_val);
+		pr_err("wl2866d before set enable value = 0x%x\n", reg_val);
 		reg_val |= 0b0100;//bit2
-		pr_err("xyz after  set enable value = 0x%x\n", reg_val);
+		pr_err("wl2866d after  set enable value = 0x%x\n", reg_val);
 
-		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[VOL_ENABLE].reg, reg_val);//bit1
+		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[VOL_ENABLE].reg, reg_val);//bit2
 		if (ret < 0) {
-			pr_err("xyz wl2866d set enable failed\n");
-			return ret;
+			mutex_unlock(&wl2866d_mutex);
+			pr_err("wl2866d set enable failed\n");
+			break;
 		}
-	}
-	else if ((3 == camera_id) || (5 == camera_id)) {
-		//camera_id 5 --> hi847
-		//camera_id 3 --> hi1337
-		if (3 == camera_id) {
-			pr_err("xyz ulta wide:hi1337 camera_id=[%d] power up\n", camera_id);
-		} else if(5 == camera_id) {
-			pr_err("xyz tele:hi847 camera_id=[%d] power up\n", camera_id);
-		}
-		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[OUT_DVDD1].reg, 0x55);//bit2
-		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[OUT_AVDD1].reg, 0x80);//bit2
+		mutex_unlock(&wl2866d_mutex);
+		pr_err("wl2866d set OUT_AVDD1 success!");
+		break;
+
+	case OUT_AVDD2:
+		//ultra imx355
+		pr_err("wl2866d ultra: wl2866 out put type is [%d]", out_iotype);
+		mutex_lock(&wl2866d_mutex);
+		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[OUT_AVDD2].reg, 0x78);//bit3
 		if (ret < 0) {
-			pr_err("xyz wl2866d set avdd1 failed\n");
-			return ret;
+			mutex_unlock(&wl2866d_mutex);
+			pr_err("wl2866d set avdd1 failed\n");
+			break;
 		}
 
 		ret = wl2866d_i2c_read(camera_chip, wl2866d_on_config[VOL_ENABLE].reg, &reg_val);
 		if (ret < 0) {
-			pr_err("xyz wl2866d read enable failed\n");
-			return ret;
+			mutex_unlock(&wl2866d_mutex);
+			pr_err("wl2866d read enable failed\n");
+			break;
 		}
 
-		pr_err("xyz before set enable value = 0x%x\n", reg_val);
-		reg_val |= 0b0101;//bit0,bit2
-		pr_err("xyz after  set enable value = 0x%x\n", reg_val);
+		pr_err("wl2866d before set enable value = 0x%x\n", reg_val);
+		reg_val |= 0b1000;//bit3
+		pr_err("wl2866d after  set enable value = 0x%x\n", reg_val);
 
-		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[VOL_ENABLE].reg, reg_val);//bit1
+		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[VOL_ENABLE].reg, reg_val);//bit3
 		if (ret < 0) {
-			pr_err("xyz wl2866d set enable failed\n");
-			return ret;
+			mutex_unlock(&wl2866d_mutex);
+			pr_err("wl2866d set enable failed\n");
+			break;
 		}
-	} else {
-		pr_err("xyz wl2866d unknown camera!!!\n");
+		mutex_unlock(&wl2866d_mutex);
+		pr_err("wl2866d set OUT_AVDD2 success!");
+		break;
+	default:
+		pr_err("wl2866d unknown port!!!\n");
+		break;
 	}
-
-	pr_err("xyz wl2866d result = %d\n", ret);
+	pr_err("wl2866d result = %d\n", ret);
 	return ret;
 }
 EXPORT_SYMBOL(wl2866d_camera_power_up);
 
-int wl2866d_camera_power_down(uint16_t camera_id)
+int wl2866d_camera_power_down(int out_iotype)
 {
 	int ret = -1;
 	unsigned char reg_val = 0;
-
-	if (0 == camera_id) {
-		//camera_id 0 --> imx682
-		pr_err("xyz wide:imx682 camera_id=[%d] power down\n", camera_id);
+	struct mutex wl2866d_mutex;
+	mutex_init(&wl2866d_mutex);
+	switch (out_iotype) {
+	case OUT_DVDD1:
+		//macro ov5675
+		pr_err("wl2866d ultra & macro: wl2866 out put type is [%d]", out_iotype);
+		mutex_lock(&wl2866d_mutex);
 		ret = wl2866d_i2c_read(camera_chip, wl2866d_on_config[VOL_ENABLE].reg, &reg_val);
 		if (ret < 0) {
-			pr_err("xyz wl2866d read enable failed\n");
-			return ret;
+			mutex_unlock(&wl2866d_mutex);
+			pr_err("wl2866d read enable failed\n");
+			break;
 		}
-
-		pr_err("xyz before set enable value = 0x%x\n", reg_val);
-		reg_val &= 0b0101;//bit1,bit3
-		pr_err("xyz after  set enable value = 0x%x\n", reg_val);
+		pr_err("wl2866d before set enable value = 0x%x\n", reg_val);
+		reg_val &= 0b1110;//bit0
+		pr_err("wl2866d after  set enable value = 0x%x\n", reg_val);
 
 		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[VOL_ENABLE].reg, reg_val);//bit1
 		if (ret < 0) {
-			pr_err("xyz wl2866d set enable failed\n");
-			return ret;
+			mutex_unlock(&wl2866d_mutex);
+			pr_err("wl2866d set enable failed\n");
+			break;
 		}
-	}
-	else if ((1 == camera_id) || (2 == camera_id) || (4 == camera_id)) {
-		//camera_id 2 --> s5k3t2
-		//camera_id 1 --> ov02b1b/gc02m1b
-		//camera_id 4 --> hi259
-		if (2 == camera_id) {
-			pr_err("xyz front:s5k3t2 camera_id=[%d] power down\n", camera_id);
-		} else if(1 == camera_id) {
-			pr_err("xyz depth:ov02b1b/gc02m1b camera_id=[%d] power down\n", camera_id);
-		} else if(4 == camera_id) {
-			pr_err("xyz macro:hi259 camera_id=[%d] power down\n", camera_id);
-		}
+		mutex_unlock(&wl2866d_mutex);
+		break;
+
+	case OUT_DVDD2:
+		//front imx471
+		pr_err("wl2866d imx471: wl2866 out put type is [%d]", out_iotype);
+		mutex_lock(&wl2866d_mutex);
 		ret = wl2866d_i2c_read(camera_chip, wl2866d_on_config[VOL_ENABLE].reg, &reg_val);
 		if (ret < 0) {
-			pr_err("xyz wl2866d read enable failed\n");
-			return ret;
+			mutex_unlock(&wl2866d_mutex);
+			pr_err("wl2866d read enable failed\n");
+			break;
 		}
 
-		pr_err("xyz before set enable value = 0x%x\n", reg_val);
+		pr_err("wl2866d before set enable value = 0x%x\n", reg_val);
+		reg_val &= 0b1101;//bit1
+		pr_err("wl2866d after  set enable value = 0x%x\n", reg_val);
+
+		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[VOL_ENABLE].reg, reg_val);//bit1
+		if (ret < 0) {
+			mutex_unlock(&wl2866d_mutex);
+			pr_err("wl2866d set enable failed\n");
+			break;
+		}
+		mutex_unlock(&wl2866d_mutex);
+		break;
+
+	case OUT_AVDD1:
+		//wide s5kgw3/s5khm2
+		pr_err("wl2866d wide: wl2866 out put type is [%d]", out_iotype);
+		mutex_lock(&wl2866d_mutex);
+		ret = wl2866d_i2c_read(camera_chip, wl2866d_on_config[VOL_ENABLE].reg, &reg_val);
+		if (ret < 0) {
+			mutex_unlock(&wl2866d_mutex);
+			pr_err("wl2866d read enable failed\n");
+			break;
+		}
+
+		pr_err("wl2866d before set enable value = 0x%x\n", reg_val);
 		reg_val &= 0b1011;//bit2
-		pr_err("xyz after  set enable value = 0x%x\n", reg_val);
+		pr_err("wl2866d after  set enable value = 0x%x\n", reg_val);
 
-		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[VOL_ENABLE].reg, reg_val);//bit1
+		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[VOL_ENABLE].reg, reg_val);//bit2
 		if (ret < 0) {
-			pr_err("xyz wl2866d set enable failed\n");
-			return ret;
+			mutex_unlock(&wl2866d_mutex);
+			pr_err("wl2866d set enable failed\n");
+			break;
 		}
-	}
-	else if ((3 == camera_id) || (5 == camera_id)) {
-		//camera_id 5 --> hi847
-		//camera_id 3 --> hi1337
-		if (3 == camera_id) {
-			pr_err("xyz ulta wide:hi1337 camera_id=[%d] power up\n", camera_id);
-		} else if(5 == camera_id) {
-			pr_err("xyz tele:hi847 camera_id=[%d] power up\n", camera_id);
-		}
+		mutex_unlock(&wl2866d_mutex);
+		break;
+
+	case OUT_AVDD2:
+		//ultra imx355
+		pr_err("wl2866d ultra: wl2866 output iotype is [%d]", out_iotype);
+		mutex_lock(&wl2866d_mutex);
 		ret = wl2866d_i2c_read(camera_chip, wl2866d_on_config[VOL_ENABLE].reg, &reg_val);
 		if (ret < 0) {
-			pr_err("xyz wl2866d read enable failed\n");
-			return ret;
+			mutex_unlock(&wl2866d_mutex);
+			pr_err("wl2866d read enable failed\n");
+			break;
 		}
 
-		pr_err("xyz before set enable value = 0x%x\n", reg_val);
-		reg_val &= 0b1010;//bit0,bit2
-		pr_err("xyz after  set enable value = 0x%x\n", reg_val);
+		pr_err("wl2866d before set enable value = 0x%x\n", reg_val);
+		reg_val &= 0b0111;//bit3
+		pr_err("wl2866d after  set enable value = 0x%x\n", reg_val);
 
 		ret = wl2866d_i2c_write(camera_chip, wl2866d_on_config[VOL_ENABLE].reg, reg_val);//bit1
 		if (ret < 0) {
-			pr_err("xyz wl2866d set enable failed\n");
-			return ret;
+			mutex_unlock(&wl2866d_mutex);
+			pr_err("wl2866d set enable failed\n");
+			break;
 		}
-	} else {
-		pr_err("xyz wl2866d unknown camera!!!\n");
+		mutex_unlock(&wl2866d_mutex);
+		break;
+	default:
+		pr_err("wl2866d unknown camera!!!\n");
+		break;
 	}
-
-	pr_err("xyz wl2866d result = %d\n", ret);
+	pr_err("wl2866d result = %d\n", ret);
 	return ret;
 }
 EXPORT_SYMBOL(wl2866d_camera_power_down);
-//#endif
+
 
 static ssize_t wl2866d_vol_enable_show(struct device *dev,
 					struct device_attribute *attr,
@@ -486,12 +558,18 @@ static int set_init_voltage(struct wl2866d_chip *chip)
 	int ret = 0;
 	int i;
 
-	for (i = 0 ; i < (ARRAY_SIZE(wl2866d_on_config) - 1); i++)	{
+	for (i = 0 ; i < (ARRAY_SIZE(wl2866d_on_config) - 3); i++)	{
 		ret = wl2866d_i2c_write(chip, wl2866d_on_config[i].reg, wl2866d_on_config[i].value);
 		if (ret < 0) {
 			pr_err("wl2866d init voltage failed\n");
 			return ret;
 		}
+	}
+	//enable dischager function
+	ret = wl2866d_i2c_write(chip, wl2866d_on_config[DISCHARGE_ENABLE].reg, wl2866d_on_config[DISCHARGE_ENABLE].value);
+	if (ret < 0) {
+		pr_err("wl2866d  dischager function enable failed\n");
+		return ret;
 	}
 	return 0;
 }
@@ -499,6 +577,11 @@ static int set_init_voltage(struct wl2866d_chip *chip)
 int wl2866d_camera_power_up_eeprom(void)
 {
     int ret = -1;
+    if(camera_chip == NULL)
+    {
+        pr_err("wl2866d probe fail the camera_chip is NULL\n");
+        return ret;
+    }
     ret = set_init_voltage(camera_chip);
     return ret;
 }
@@ -507,6 +590,11 @@ EXPORT_SYMBOL(wl2866d_camera_power_up_eeprom);
 int wl2866d_camera_power_up_all(void)
 {
     int ret = -1;
+    if(camera_chip == NULL)
+    {
+        pr_err("wl2866d probe fail the camera_chip is NULL\n");
+        return ret;
+    }
     ret = set_init_voltage(camera_chip);
     return ret;
 }
@@ -749,9 +837,9 @@ static int wl2866d_probe(struct i2c_client *client,
 			 __func__);
 		goto err_sysfs;
 	}
-//#ifdef __XIAOMI_CAMERA__
+
 	camera_chip = chip;
-//#endif
+
 	pr_err("%s,successfully\n", __func__);
 	return 0;
 err_sysfs:
@@ -785,7 +873,7 @@ static int wl2866d_suspend(struct device *dev)
 	pr_err("%s\n", __func__);
 	ret = wl2866d_i2c_write(chip, wl2866d_on_config[VOL_DISABLE].reg, wl2866d_on_config[VOL_DISABLE].value);
 	if (ret < 0)
-		pr_err("wl2866d close voltage failed\n");
+	   pr_err("wl2866d close voltage failed\n");
 
 	wl2866d_disable_power(chip);
 	return 0;
@@ -795,7 +883,6 @@ static int wl2866d_resume(struct device *dev)
 {
 	struct i2c_client *client = to_i2c_client(dev);
 	struct wl2866d_chip *chip = i2c_get_clientdata(client);
-//#ifdef __XIAOMI_CAMERA__
 	//int ret = 0;
 
 	pr_err("%s\n", __func__);
@@ -808,7 +895,6 @@ static int wl2866d_resume(struct device *dev)
 		return ret;
 	}
 	*/
-//#endif
 	return 0;
 }
 #endif
@@ -818,7 +904,7 @@ static const struct dev_pm_ops wl2866d_pm_ops = {
 };
 
 static const struct i2c_device_id wl2866d_id_table[] = {
-	{"longcheer,wl2866d", 0},
+	{"xiaomi,wl2866d", 0},
 	{} /* NULL terminated */
 };
 
@@ -827,7 +913,7 @@ MODULE_DEVICE_TABLE(i2c, wl2866d_id_table);
 
 #ifdef CONFIG_OF
 static const struct of_device_id wl2866d_i2c_of_match_table[] = {
-		{ .compatible = "longcheer,wl2866d" },
+		{ .compatible = "xiaomi,wl2866d" },
 		{},
 };
 MODULE_DEVICE_TABLE(of, wl2866d_i2c_of_match_table);
@@ -835,7 +921,7 @@ MODULE_DEVICE_TABLE(of, wl2866d_i2c_of_match_table);
 
 static struct i2c_driver wl2866d_driver = {
 	.driver = {
-		.name = "longcheer,wl2866d",
+		.name = "xiaomi,wl2866d",
 		.pm = &wl2866d_pm_ops,
 		.of_match_table = of_match_ptr(wl2866d_i2c_of_match_table),
 		},
@@ -856,6 +942,6 @@ static void __exit wl2866d_i2c_exit(void)
 }
 module_exit(wl2866d_i2c_exit);
 
-MODULE_DESCRIPTION("PMIC Driver for Longcheer wl2866d");
-MODULE_AUTHOR("Li Wei <liwei6@longcheer.com>");
+MODULE_DESCRIPTION("wl2866d driver for xiaomi");
+MODULE_AUTHOR("xiaomi,lnc.");
 MODULE_LICENSE("GPL");

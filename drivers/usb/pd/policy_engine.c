@@ -1,5 +1,6 @@
-/* Copyright (c) 2016-2019, The Linux Foundation. All rights reserved.
- * Copyright (C) 2020 XiaoMi, Inc.
+/* Copyright (c) 2016-2020, The Linux Foundation. All rights reserved.
+ * Copyright (C) 2021 XiaoMi, Inc.
+ *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
  * only version 2 as published by the Free Software Foundation.
@@ -28,6 +29,7 @@
 #include <linux/usb/class-dual-role.h>
 #include <linux/usb/usbpd.h>
 #include "usbpd.h"
+
 enum usbpd_state {
 	PE_UNKNOWN,
 	PE_ERROR_RECOVERY,
@@ -240,6 +242,7 @@ static void *usbpd_ipc_log;
 #define VDM_BUSY_TIME		50
 #define VCONN_ON_TIME		100
 #define SINK_TX_TIME		16
+#define DR_SWAP_RESPONSE_TIME	20
 
 /* tPSHardReset + tSafe0V */
 #define SNK_HARD_RESET_VBUS_OFF_TIME	(35 + 650)
@@ -364,7 +367,11 @@ module_param(check_vsafe0v, bool, 0600);
 static int min_sink_current = 900;
 module_param(min_sink_current, int, 0600);
 
-static const u32 default_src_caps[] = { 0x3601912C };	/* VSafe5V @ 1.5A */
+#ifdef CONFIG_CC_SRC_LIMIT
+static const u32 default_src_caps[] = { 0x36019032 };	/* VSafe5V @ 0.5A */
+#else
+static const u32 default_src_caps[] = { 0x36019096 };   /* VSafe5V @ 1.5A */
+#endif
 static const u32 default_snk_caps[] = { 0x2601912C };	/* VSafe5V @ 3A */
 
 struct vdm_tx {
@@ -392,6 +399,7 @@ struct usbpd {
 	struct workqueue_struct	*wq;
 	struct work_struct	sm_work;
 	struct work_struct	start_periph_work;
+	struct work_struct	restart_host_work;
 	struct hrtimer		timer;
 	bool			sm_queued;
 
@@ -400,6 +408,8 @@ struct usbpd {
 	enum usbpd_state	current_state;
 	bool			hard_reset_recvd;
 	ktime_t			hard_reset_recvd_time;
+	ktime_t			dr_swap_recvd_time;
+
 	struct list_head	rx_q;
 	spinlock_t		rx_lock;
 	struct rx_msg		*rx_ext_msg;
@@ -417,6 +427,7 @@ struct usbpd {
 	bool			peer_usb_comm;
 	bool			peer_pr_swap;
 	bool			peer_dr_swap;
+	bool			no_usb3dp_concurrency;
 
 	u32			sink_caps[7];
 	int			num_sink_caps;
@@ -453,7 +464,7 @@ struct usbpd {
 	struct regulator	*vconn;
 	bool			vbus_enabled;
 	bool			vconn_enabled;
-	bool			vconn_is_external;
+        bool			vconn_is_external;
 	u32			limit_curr;
 	u32			pd_max_curr_limit;
 	u32 			limit_pd_unverified_pps_vbus;
@@ -463,8 +474,8 @@ struct usbpd {
 	u8			rx_msgid[SOPII_MSG + 1];
 	int			caps_count;
 	int			hard_reset_count;
-
 	enum vdm_state		vdm_state;
+
 	u16			*discovered_svids;
 	int			num_svids;
 	struct vdm_tx		*vdm_tx;
@@ -479,6 +490,7 @@ struct usbpd {
 
 	bool		has_dp;
 	u16			ss_lane_svid;
+
 	/*for xiaomi verifed pd adapter*/
 	u32			adapter_id;
 	u32			adapter_svid;
@@ -487,6 +499,13 @@ struct usbpd {
 	bool			verifed;
 	int			uvdm_state;
 	bool			pps_weak_limit;
+
+	/* for MI smart inter-charge */
+	bool			enable_smart_interchg;
+	struct delayed_work	send_sink_soc_work;
+	struct delayed_work	swap_interchg_work;
+	unsigned int		sink_soc;
+	unsigned int		source_soc;
 
 	/* non-qcom pps control */
 	bool		non_qcom_pps_ctr;
@@ -516,6 +535,7 @@ static const unsigned int usbpd_extcon_cable[] = {
 };
 
 static void handle_vdm_tx(struct usbpd *pd, enum pd_sop_type sop_type);
+static int usbpd_request_vdm_cmd(struct usbpd *pd, enum uvdm_state cmd, unsigned int *data);
 
 enum plug_orientation usbpd_get_plug_orientation(struct usbpd *pd)
 {
@@ -600,6 +620,77 @@ static void start_usb_peripheral_work(struct work_struct *w)
 	pd->current_dr = DR_UFP;
 	start_usb_peripheral(pd);
 	dual_role_instance_changed(pd->dual_role);
+}
+
+static void restart_usb_host_work(struct work_struct *w)
+{
+	struct usbpd *pd = container_of(w, struct usbpd, restart_host_work);
+	int ret;
+
+	if (!pd->no_usb3dp_concurrency)
+		return;
+
+	stop_usb_host(pd);
+
+	/* blocks until USB host is completely stopped */
+	ret = extcon_blocking_sync(pd->extcon, EXTCON_USB_HOST, 0);
+	if (ret) {
+		usbpd_err(&pd->dev, "err(%d) stopping host", ret);
+		return;
+	}
+
+	start_usb_host(pd, false);
+}
+
+static void send_sink_soc_func(struct work_struct *w)
+{
+	struct usbpd *pd = container_of(w, struct usbpd, send_sink_soc_work.work);
+	union power_supply_propval val = {0};
+	int ret = 0;
+
+	if (!pd->bat_psy)
+		return;
+
+	if (pd->dual_role->reverse_flag) {
+		pr_info("reverse charge done, don't send sink_soc");
+		return;
+	}
+
+	ret = power_supply_get_property(pd->bat_psy, POWER_SUPPLY_PROP_CAPACITY, &val);
+	if (ret)
+		return;
+	else
+		pd->sink_soc = val.intval;
+
+	if (pd->sink_soc >= 1 && pd->sink_soc <=100)
+		usbpd_request_vdm_cmd(pd, USBPD_UVDM_SINK_CAPACITY, &pd->sink_soc);
+}
+
+static void swap_interchg_func(struct work_struct *w)
+{
+	struct usbpd *pd = container_of(w, struct usbpd, swap_interchg_work.work);
+	union power_supply_propval val = {0};
+	unsigned int power_role = DUAL_ROLE_PROP_PR_SNK, data_role = DUAL_ROLE_PROP_DR_DEVICE;
+	int ret = 0;
+
+	if (!pd->bat_psy)
+		return;
+
+	if (pd->dual_role->reverse_flag) {
+		pr_info("reverse charge done, don't swap interchg");
+		return;
+	}
+
+	ret = power_supply_get_property(pd->bat_psy, POWER_SUPPLY_PROP_CAPACITY, &val);
+	if (ret)
+		return;
+	else
+		pd->source_soc = val.intval;
+
+	if (pd->source_soc < pd->sink_soc) {
+		pd->dual_role->desc->set_property(pd->dual_role, DUAL_ROLE_PROP_PR, &power_role);
+		pd->dual_role->desc->set_property(pd->dual_role, DUAL_ROLE_PROP_DR, &data_role);
+	}
 }
 
 /**
@@ -735,7 +826,7 @@ static int pd_send_msg(struct usbpd *pd, u8 msg_type, const u32 *data,
 	spin_lock_irqsave(&pd->rx_lock, flags);
 	if (!list_empty(&pd->rx_q)) {
 		spin_unlock_irqrestore(&pd->rx_lock, flags);
-		//usbpd_dbg(&pd->dev, "Abort send due to pending RX\n");
+		usbpd_dbg(&pd->dev, "Abort send due to pending RX\n");
 		return -EBUSY;
 	}
 	spin_unlock_irqrestore(&pd->rx_lock, flags);
@@ -763,7 +854,7 @@ static int pd_send_ext_msg(struct usbpd *pd, u8 msg_type,
 	u8 num_objs;
 
 	if (data_len > PD_MAX_EXT_MSG_LEN) {
-		//usbpd_warn(&pd->dev, "Extended message length exceeds max, truncating...\n");
+		usbpd_warn(&pd->dev, "Extended message length exceeds max, truncating...\n");
 		data_len = PD_MAX_EXT_MSG_LEN;
 	}
 
@@ -983,11 +1074,6 @@ static int pd_select_pdo_for_bq(struct usbpd *pd, int pdo_pos, int uv, int ua)
 		return -ENOTSUPP;
 	}
 
-	/* Can't sink more than 5V if VCONN is sourced from the VBUS input */
-	if (pd->vconn_enabled && !pd->vconn_is_external &&
-			pd->requested_voltage > 5000000)
-		return -ENOTSUPP;
-
 	pd->requested_current = curr;
 	pd->requested_pdo = pdo_pos;
 
@@ -1064,6 +1150,9 @@ static int pd_eval_src_caps(struct usbpd *pd)
 		}
 	}
 
+	if (pd->enable_smart_interchg && max_volt * max_curr == USBPD_MIPHONE_POWER)
+		schedule_delayed_work(&pd->send_sink_soc_work, msecs_to_jiffies(USBPD_SEND_CAPACITY_DELAY));
+
 	return 0;
 }
 
@@ -1076,6 +1165,7 @@ static void pd_send_hard_reset(struct usbpd *pd)
 	pd->hard_reset_count++;
 	pd_phy_signal(HARD_RESET_SIG);
 	pd->in_pr_swap = false;
+	pd->pd_connected = false;
 	power_supply_set_property(pd->usb_psy, POWER_SUPPLY_PROP_PR_SWAP, &val);
 }
 
@@ -1335,6 +1425,9 @@ static void phy_msg_received(struct usbpd *pd, enum pd_sop_type sop,
 		kfree(rx_msg);
 		return;
 	}
+
+	if (IS_CTRL(rx_msg, MSG_DR_SWAP))
+		pd->dr_swap_recvd_time = ktime_get();
 
 	spin_lock_irqsave(&pd->rx_lock, flags);
 	list_add_tail(&rx_msg->entry, &pd->rx_q);
@@ -2021,10 +2114,12 @@ int usbpd_send_svdm(struct usbpd *pd, u16 svid, u8 cmd,
 		enum usbpd_svdm_cmd_type cmd_type, int obj_pos,
 		const u32 *vdos, int num_vdos)
 {
-	u32 svdm_hdr = SVDM_HDR(svid, 0, obj_pos, cmd_type, cmd);
+	u32 svdm_hdr = SVDM_HDR(svid, pd->spec_rev == USBPD_REV_30 ? 1 : 0,
+			obj_pos, cmd_type, cmd);
 
-	usbpd_dbg(&pd->dev, "VDM tx: svid:%x cmd:%x cmd_type:%x svdm_hdr:%x\n",
-			svid, cmd, cmd_type, svdm_hdr);
+	usbpd_dbg(&pd->dev, "VDM tx: svid:%04x ver:%d obj_pos:%d cmd:%x cmd_type:%x svdm_hdr:%x\n",
+			svid, pd->spec_rev == USBPD_REV_30 ? 1 : 0, obj_pos,
+			cmd, cmd_type, svdm_hdr);
 
 	return usbpd_send_vdm(pd, svdm_hdr, vdos, num_vdos);
 }
@@ -2054,7 +2149,7 @@ static void handle_vdm_rx(struct usbpd *pd, struct rx_msg *rx_msg)
 	ktime_t recvd_time = ktime_get();
 
 	usbpd_dbg(&pd->dev,
-			"VDM rx: svid:%x cmd:%x cmd_type:%x vdm_hdr:%x has_dp: %s\n",
+			"VDM rx: svid:%04x cmd:%x cmd_type:%x vdm_hdr:%x has_dp: %s\n",
 			svid, cmd, cmd_type, vdm_hdr,
 			pd->has_dp ? "true" : "false");
 
@@ -2063,6 +2158,7 @@ static void handle_vdm_rx(struct usbpd *pd, struct rx_msg *rx_msg)
 
 		/* Set to USB and DP cocurrency mode */
 		extcon_blocking_sync(pd->extcon, EXTCON_DISP_DP, 2);
+		queue_work(pd->wq, &pd->restart_host_work);
 	}
 
 	/* if it's a supported SVID, pass the message to the handler */
@@ -2081,11 +2177,9 @@ static void handle_vdm_rx(struct usbpd *pd, struct rx_msg *rx_msg)
 		return;
 	}
 
-	if (SVDM_HDR_VER(vdm_hdr) > 1) {
-		usbpd_dbg(&pd->dev, "Discarding SVDM with incorrect version:%d\n",
+	if (SVDM_HDR_VER(vdm_hdr) > 1)
+		usbpd_dbg(&pd->dev, "Received SVDM with incorrect version:%d\n",
 				SVDM_HDR_VER(vdm_hdr));
-		return;
-	}
 
 	if (cmd_type != SVDM_CMD_TYPE_INITIATOR &&
 			pd->current_state != PE_SRC_STARTUP_WAIT_FOR_VDM_RESP)
@@ -2164,12 +2258,14 @@ static void handle_vdm_rx(struct usbpd *pd, struct rx_msg *rx_msg)
 						SVDM_HDR_OBJ_POS(vdm_hdr));
 				break;
 			}
+
 			if (num_vdos != 0) {
 				for (i = 0; i < num_vdos; i++) {
 					pd->adapter_id = vdos[i] & 0xFFFF;
 					usbpd_info(&pd->dev, "pd->adapter_id:0x%x\n", pd->adapter_id);
 				}
 			}
+
 			pd->vdm_state = DISCOVERED_ID;
 			usbpd_send_svdm(pd, USBPD_SID,
 					USBPD_SVDM_DISCOVER_SVIDS,
@@ -2655,6 +2751,7 @@ static void usbpd_sm(struct work_struct *w)
 	int ret, ms;
 	struct rx_msg *rx_msg = NULL;
 	unsigned long flags;
+	s64 dr_swap_delta;
 
 	usbpd_dbg(&pd->dev, "handle state %s\n",
 			usbpd_state_strings[pd->current_state]);
@@ -2686,6 +2783,12 @@ static void usbpd_sm(struct work_struct *w)
 			pd_phy_close();
 			pd->pd_phy_opened = false;
 		}
+
+		cancel_delayed_work_sync(&pd->send_sink_soc_work);
+		cancel_delayed_work_sync(&pd->swap_interchg_work);
+		pd->dual_role->reverse_flag = false;
+		pd->sink_soc = 0;
+		pd->source_soc = 0;
 
 		pd->in_pr_swap = false;
 		pd->pd_connected = false;
@@ -2747,6 +2850,7 @@ static void usbpd_sm(struct work_struct *w)
 		pd->forced_pr = POWER_SUPPLY_TYPEC_PR_NONE;
 
 		pd->current_state = PE_UNKNOWN;
+		pd_reset_protocol(pd);
 
 		kobject_uevent(&pd->dev.kobj, KOBJ_CHANGE);
 		dual_role_instance_changed(pd->dual_role);
@@ -2874,6 +2978,10 @@ static void usbpd_sm(struct work_struct *w)
 		ret = pd_send_msg(pd, MSG_SOURCE_CAPABILITIES, default_src_caps,
 				ARRAY_SIZE(default_src_caps), SOP_MSG);
 		if (ret) {
+			if (pd->pd_connected) {
+				usbpd_set_state(pd, PE_SEND_SOFT_RESET);
+				break;
+			}
 			pd->caps_count++;
 			if (pd->caps_count >= PD_CAPS_COUNT) {
 				usbpd_dbg(&pd->dev, "Src CapsCounter exceeded, disabling PD\n");
@@ -2936,6 +3044,14 @@ static void usbpd_sm(struct work_struct *w)
 		} else if (IS_CTRL(rx_msg, MSG_DR_SWAP)) {
 			if (pd->vdm_state == MODE_ENTERED) {
 				usbpd_set_state(pd, PE_SRC_HARD_RESET);
+				break;
+			}
+
+			dr_swap_delta = ktime_ms_delta(ktime_get(),
+						pd->dr_swap_recvd_time);
+			if (dr_swap_delta > DR_SWAP_RESPONSE_TIME) {
+				usbpd_err(&pd->dev, "DR swap timedout(%lld), do not send ACCEPT\n",
+								dr_swap_delta);
 				break;
 			}
 
@@ -3089,9 +3205,6 @@ static void usbpd_sm(struct work_struct *w)
 			memcpy(&pd->received_pdos, rx_msg->payload,
 					min_t(size_t, rx_msg->data_len,
 						sizeof(pd->received_pdos)));
-			//for(i=0; i < 7; i++);
-			//	pr_err("PDO[%d]=%X\n", i, pd->received_pdos[i]);
-
 			pd->src_cap_id++;
 
 			usbpd_set_state(pd, PE_SNK_EVALUATE_CAPABILITY);
@@ -3224,6 +3337,14 @@ static void usbpd_sm(struct work_struct *w)
 				break;
 			}
 
+			dr_swap_delta = ktime_ms_delta(ktime_get(),
+						pd->dr_swap_recvd_time);
+			if (dr_swap_delta > DR_SWAP_RESPONSE_TIME) {
+				usbpd_err(&pd->dev, "DR swap timedout(%lld), do not send ACCEPT\n",
+								dr_swap_delta);
+				break;
+			}
+
 			ret = pd_send_msg(pd, MSG_ACCEPT, NULL, 0, SOP_MSG);
 			if (ret) {
 				usbpd_set_state(pd, PE_SEND_SOFT_RESET);
@@ -3243,20 +3364,6 @@ static void usbpd_sm(struct work_struct *w)
 			usbpd_set_state(pd, PE_PRS_SNK_SRC_TRANSITION_TO_OFF);
 			break;
 		} else if (IS_CTRL(rx_msg, MSG_VCONN_SWAP)) {
-			/*
-			 * if VCONN is connected to VBUS, make sure we are
-			 * not in high voltage contract, otherwise reject.
-			 */
-			if (!pd->vconn_is_external &&
-					(pd->requested_voltage > 5000000)) {
-				ret = pd_send_msg(pd, MSG_REJECT, NULL, 0,
-						SOP_MSG);
-				if (ret)
-					usbpd_set_state(pd, PE_SEND_SOFT_RESET);
-
-				break;
-			}
-
 			ret = pd_send_msg(pd, MSG_ACCEPT, NULL, 0, SOP_MSG);
 			if (ret) {
 				usbpd_set_state(pd, PE_SEND_SOFT_RESET);
@@ -3615,7 +3722,6 @@ static int psy_changed(struct notifier_block *nb, unsigned long evt, void *ptr)
 	union extcon_property_value eval;
 	int ret;
 
-	//usbpd_err(&pd->dev, "psy_changed\n");
 	if (ptr != pd->usb_psy || evt != PSY_EVENT_PROP_CHANGED)
 		return 0;
 
@@ -3650,7 +3756,7 @@ static int psy_changed(struct notifier_block *nb, unsigned long evt, void *ptr)
 		if (val.intval == POWER_SUPPLY_TYPE_USB ||
 			val.intval == POWER_SUPPLY_TYPE_USB_CDP ||
 			val.intval == POWER_SUPPLY_TYPE_USB_FLOAT) {
-			usbpd_err(&pd->dev, "typec mode:%d type:%d\n",
+			usbpd_info(&pd->dev, "typec mode:%d type:%d\n",
 				typec_mode, val.intval);
 			pd->typec_mode = typec_mode;
 			queue_work(pd->wq, &pd->start_periph_work);
@@ -4277,6 +4383,7 @@ static ssize_t select_pdo_store(struct device *dev,
 		goto out;
 	}
 
+	pr_info("request pdo: %d, uv: %d, ua: %d\n", pdo, uv, ua);
 	ret = pd_select_pdo(pd, pdo, uv, ua);
 	if (ret)
 		goto out;
@@ -4567,6 +4674,7 @@ static ssize_t get_battery_status_show(struct device *dev,
 	return snprintf(buf, PAGE_SIZE, "0x%08x\n", pd->battery_sts_dobj);
 }
 static DEVICE_ATTR_RW(get_battery_status);
+
 static ssize_t current_state_show(struct device *dev, struct device_attribute *attr,
 		char *buf)
 {
@@ -4587,7 +4695,7 @@ static ssize_t usbpd_verifed_store(struct device *dev,
 		pd->verifed = 0;
 		return -EINVAL;
 	}
-	usbpd_info(&pd->dev, "batteryd set usbpd verifyed :%d\n", val);
+	usbpd_info(&pd->dev, "batterysecret set usbpd verifed :%d\n", val);
 
 	pd->verifed = val;
 
@@ -4621,11 +4729,11 @@ static ssize_t adapter_id_show(struct device *dev,
 static DEVICE_ATTR_RO(adapter_id);
 
 static ssize_t adapter_svid_show(struct device *dev,
-				struct device_attribute *attr, char *buf)
+		struct device_attribute *attr, char *buf)
 {
-		struct usbpd *pd = dev_get_drvdata(dev);
+	struct usbpd *pd = dev_get_drvdata(dev);
 
-			return snprintf(buf, PAGE_SIZE, "%04x", pd->adapter_svid);
+	return snprintf(buf, PAGE_SIZE, "%04x", pd->adapter_svid);
 }
 static DEVICE_ATTR_RO(adapter_svid);
 
@@ -4735,6 +4843,13 @@ static int usbpd_request_vdm_cmd(struct usbpd *pd, enum uvdm_state cmd, unsigned
 	case USBPD_UVDM_AUTHENTICATION:
 		usbpd_sha256_bitswap32(data, USBPD_UVDM_SS_LEN);
 		rc = usbpd_send_vdm(pd, vdm_hdr, data, USBPD_UVDM_SS_LEN);
+		if (rc < 0) {
+			usbpd_err(&pd->dev, "failed to send %d\n", cmd);
+			return rc;
+		}
+		break;
+	case USBPD_UVDM_SINK_CAPACITY:
+		rc = usbpd_send_vdm(pd, vdm_hdr, data, USBPD_UVDM_CAPACITY_LEN);
 		if (rc < 0) {
 			usbpd_err(&pd->dev, "failed to send %d\n", cmd);
 			return rc;
@@ -4910,23 +5025,15 @@ struct usbpd *devm_usbpd_get_by_phandle(struct device *dev, const char *phandle)
 	return pd;
 }
 EXPORT_SYMBOL(devm_usbpd_get_by_phandle);
-static void usbpd_mi_connect_cb(struct usbpd_svid_handler *hdlr,
-		bool peer_usb_comm)
+
+static void usbpd_mi_connect_cb(struct usbpd_svid_handler *hdlr, bool peer_usb_comm)
 {
 	struct usbpd *pd;
 
 	pd = container_of(hdlr, struct usbpd, svid_handler);
-	if(!pd) {
-		pr_err("get_usbpd phandle failed\n");
-		return;
-	}
-
-	pr_debug("peer_usb_comm: %d\n", peer_usb_comm);
-//	pd->dp_usbpd.base.peer_usb_comm = peer_usb_comm;
 
 	pd->uvdm_state = USBPD_UVDM_CONNECT;
-	usbpd_info(&pd->dev, "hdlr->svid:%x has connect\n", hdlr->svid);
-
+	usbpd_info(&pd->dev, "hdlr->svid:%x has connect, support peer_usb_comm = %d\n", hdlr->svid, peer_usb_comm);
 	return;
 }
 
@@ -4945,7 +5052,6 @@ static void usbpd_mi_disconnect_cb(struct usbpd_svid_handler *hdlr)
 
 	return;
 }
-
 static void usbpd_mi_vdm_received_cb(struct usbpd_svid_handler *hdlr, u32 vdm_hdr,
 		const u32 *vdos, int num_vdos)
 {
@@ -4958,8 +5064,7 @@ static void usbpd_mi_vdm_received_cb(struct usbpd_svid_handler *hdlr, u32 vdm_hd
 	pd = container_of(hdlr, struct usbpd, svid_handler);
 	cmd = UVDM_HDR_CMD(vdm_hdr);
 
-	usbpd_dbg(&pd->dev, "hdlr->svid:0x%x, vdm_hdr:0x%x, num_vdos:%d, cmd:%d\n",
-			hdlr->svid, vdm_hdr, num_vdos);
+	usbpd_dbg(&pd->dev, "hdlr->svid:0x%04x, vdm_hdr:0x%08x, num_vdos:%d, cmd:%d\n", hdlr->svid, vdm_hdr, num_vdos, cmd);
 
 	switch (cmd) {
 	case USBPD_UVDM_CHARGER_VERSION:
@@ -4996,16 +5101,21 @@ static void usbpd_mi_vdm_received_cb(struct usbpd_svid_handler *hdlr, u32 vdm_hd
 		usbpd_dbg(&pd->dev, "usb r_cable now:%dmohm\n", r_cable);
 		break;
 	case USBPD_UVDM_SESSION_SEED:
-		for (i = 0; i < USBPD_UVDM_SS_LEN; i++) {
+		for (i = 0; i < num_vdos; i++) {
 			pd->vdm_data.s_secert[i] = vdos[i];
 			usbpd_dbg(&pd->dev, "usbpd s_secert vdos[%d]=0x%x", i, vdos[i]);
 		}
 		break;
 	case USBPD_UVDM_AUTHENTICATION:
-		for (i = 0; i < USBPD_UVDM_SS_LEN; i++) {
+		for (i = 0; i < num_vdos; i++) {
 			pd->vdm_data.digest[i] = vdos[i];
 			usbpd_dbg(&pd->dev, "usbpd digest[%d]=0x%x", i, vdos[i]);
 		}
+		break;
+	case USBPD_UVDM_SINK_CAPACITY:
+		pd->sink_soc = vdos[0];
+		if (pd->enable_smart_interchg)
+			schedule_delayed_work(&pd->swap_interchg_work, msecs_to_jiffies(USBPD_SWAP_INTERCHG_DELAY));
 		break;
 	default:
 		break;
@@ -5038,7 +5148,7 @@ int usbpd_fetch_pdo(struct usbpd *pd, struct usbpd_pdo *pdos)
 
 	if (!pd || !pdos)
 		return -EINVAL;
-	
+
 	mutex_lock(&pd->swap_lock);
 
 	if (pd->current_pr == PR_SRC) {
@@ -5047,11 +5157,8 @@ int usbpd_fetch_pdo(struct usbpd *pd, struct usbpd_pdo *pdos)
 		goto out;
 	}
 
-	pr_err("usbpd pd=%x\n", pd);
-
 	for (i = 0; i < 7; i++) {
 		pdo = pd->received_pdos[i];
-		pr_err("PDO:%d\n", pdo);
 		if (pdo == 0)
 			break;
 
@@ -5063,7 +5170,7 @@ int usbpd_fetch_pdo(struct usbpd *pd, struct usbpd_pdo *pdos)
 			pdos[i].curr_ma = PD_SRC_PDO_FIXED_MAX_CURR(pdo) * 10;
 			pdos[i].max_volt_mv = PD_SRC_PDO_FIXED_VOLTAGE(pdo) * 50;
 			pdos[i].min_volt_mv = PD_SRC_PDO_FIXED_VOLTAGE(pdo) * 50;
-			usbpd_err(&pd->dev,
+			usbpd_info(&pd->dev,
 					"pdo:%d, Fixed supply, volt:%d(mv), max curr:%d\n",
 					i+1, pdos[i].max_volt_mv,
 					pdos[i].curr_ma);
@@ -5071,7 +5178,7 @@ int usbpd_fetch_pdo(struct usbpd *pd, struct usbpd_pdo *pdos)
 			pdos[i].max_volt_mv = PD_APDO_MAX_VOLT(pdo) * 100;
 			pdos[i].min_volt_mv = PD_APDO_MIN_VOLT(pdo) * 100;
 			pdos[i].curr_ma     = PD_APDO_MAX_CURR(pdo) * 50;
-			usbpd_err(&pd->dev,
+			usbpd_info(&pd->dev,
 					"pdo:%d, PPS, volt: %d(mv), max curr:%d\n",
 					i+1, pdos[i].max_volt_mv,
 					pdos[i].curr_ma);
@@ -5082,7 +5189,6 @@ int usbpd_fetch_pdo(struct usbpd *pd, struct usbpd_pdo *pdos)
 
 out:
 	mutex_unlock(&pd->swap_lock);
-	pr_err("usbpd_fetch_pdo:after swap_lock");
 	return ret;
 }
 EXPORT_SYMBOL(usbpd_fetch_pdo);
@@ -5093,8 +5199,10 @@ int usbpd_select_pdo(struct usbpd *pd, int pdo, int uv, int ua)
 
 	mutex_lock(&pd->swap_lock);
 
-	if (pd->verify_process)
+	if (pd->verify_process) {
+		ret = -ESERVERFAULT;
 		goto out;
+	}
 
 	if (pd->current_pr != PR_SINK) {
 		ret = -ENOTSUPP;
@@ -5143,6 +5251,7 @@ out:
 	return ret;
 }
 EXPORT_SYMBOL(usbpd_select_pdo);
+
 static void usbpd_release(struct device *dev)
 {
 	struct usbpd *pd = container_of(dev, struct usbpd, dev);
@@ -5162,11 +5271,6 @@ static int num_pd_instances;
  *
  * Return: struct usbpd pointer, or an ERR_PTR value
  */
-static struct usbpd *g_pd;
-struct usbpd *smb_get_g_pd(void)
-{
-	return g_pd;
-}
 struct usbpd *usbpd_create(struct device *parent)
 {
 	int ret;
@@ -5179,6 +5283,7 @@ struct usbpd *usbpd_create(struct device *parent)
 		.svdm_received  = NULL,
 		.disconnect     = &usbpd_mi_disconnect_cb,
 	};
+
 	pd = kzalloc(sizeof(*pd), GFP_KERNEL);
 	if (!pd)
 		return ERR_PTR(-ENOMEM);
@@ -5208,6 +5313,9 @@ struct usbpd *usbpd_create(struct device *parent)
 	}
 	INIT_WORK(&pd->sm_work, usbpd_sm);
 	INIT_WORK(&pd->start_periph_work, start_usb_peripheral_work);
+	INIT_WORK(&pd->restart_host_work, restart_usb_host_work);
+	INIT_DELAYED_WORK(&pd->send_sink_soc_work, send_sink_soc_func);
+	INIT_DELAYED_WORK(&pd->swap_interchg_work, swap_interchg_func);
 	hrtimer_init(&pd->timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 	pd->timer.function = pd_timeout;
 	mutex_init(&pd->swap_lock);
@@ -5215,12 +5323,11 @@ struct usbpd *usbpd_create(struct device *parent)
 
 	pd->usb_psy = power_supply_get_by_name("usb");
 	if (!pd->usb_psy) {
-		usbpd_info(&pd->dev, "Could not get USB power_supply, deferring probe\n");
+		usbpd_dbg(&pd->dev, "Could not get USB power_supply, deferring probe\n");
 		ret = -EPROBE_DEFER;
 		goto destroy_wq;
 	}
 
-	usbpd_info(&pd->dev, "usbpd_create\n");
 	if (!pd->bat_psy)
 		pd->bat_psy = power_supply_get_by_name("battery");
 	if (pd->bat_psy)
@@ -5276,6 +5383,8 @@ struct usbpd *usbpd_create(struct device *parent)
 		goto put_psy;
 	}
 
+	pd->enable_smart_interchg = of_property_read_bool(parent->of_node, "mi,smart-interchg-enable");
+
 	ret = of_property_read_u32(parent->of_node, "mi,pd_curr_limit",
 			&pd->limit_curr);
 	if (ret) {
@@ -5311,9 +5420,6 @@ struct usbpd *usbpd_create(struct device *parent)
 
 	pd->non_qcom_pps_ctr = of_property_read_bool(parent->of_node,
 				"mi,non-qcom-pps-ctrl");
-
-	pd->vconn_is_external = device_property_present(parent,
-					"qcom,vconn-uses-external-source");
 
 	pd->num_sink_caps = device_property_read_u32_array(parent,
 			"qcom,default-sink-caps", NULL, 0);
@@ -5353,6 +5459,8 @@ struct usbpd *usbpd_create(struct device *parent)
 		pd->num_sink_caps = ARRAY_SIZE(default_snk_caps);
 	}
 
+	if (device_property_read_bool(parent, "qcom,no-usb3-dp-concurrency"))
+		pd->no_usb3dp_concurrency = true;
 	/*
 	 * Register the Android dual-role class (/sys/class/dual_role_usb/).
 	 * The first instance should be named "otg_default" as that's what
@@ -5398,17 +5506,16 @@ struct usbpd *usbpd_create(struct device *parent)
 	ret = power_supply_reg_notifier(&pd->psy_nb);
 	if (ret)
 		goto del_inst;
+
 	pd->svid_handler = svid_handler;
 	ret = usbpd_register_svid(pd, &pd->svid_handler);
 	if (ret) {
 		usbpd_err(&pd->dev, "usbpd registration failed\n");
 	}
+
 	/* force read initial power_supply values */
 	psy_changed(&pd->psy_nb, PSY_EVENT_PROP_CHANGED, pd->usb_psy);
 
-	g_pd = pd;
-
-	pr_err("usbpd_create successfully:pd=%x,g_pd=%x\n", pd, g_pd);
 	return pd;
 
 del_inst:
@@ -5422,7 +5529,6 @@ del_pd:
 free_pd:
 	num_pd_instances--;
 	put_device(&pd->dev);
-	pr_err("usbpd_create error\n");
 	return ERR_PTR(ret);
 }
 EXPORT_SYMBOL(usbpd_create);

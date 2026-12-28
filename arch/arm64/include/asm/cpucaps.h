@@ -2,6 +2,7 @@
  * arch/arm64/include/asm/cpucaps.h
  *
  * Copyright (C) 2016 ARM Ltd.
+ * Copyright (C) 2021 XiaoMi, Inc.
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 as
@@ -42,12 +43,11 @@
 #define ARM64_HAS_DCPOP				21
 #define ARM64_UNMAP_KERNEL_AT_EL0		23
 #define ARM64_HARDEN_BRANCH_PREDICTOR		24
-#define ARM64_HARDEN_BP_POST_GUEST_EXIT		25
-#define ARM64_HW_DBM				26
-#define ARM64_SSBD				27
-#define ARM64_MISMATCHED_CACHE_TYPE		28
-#define ARM64_SSBS				29
-#define ARM64_WORKAROUND_1188873		30
+#define ARM64_SSBD				25
+#define ARM64_MISMATCHED_CACHE_TYPE		26
+#define ARM64_SSBS				27
+#define ARM64_HW_DBM				28
+#define ARM64_WORKAROUND_1188873		29
 
 #define ARM64_NCAPS				31
 

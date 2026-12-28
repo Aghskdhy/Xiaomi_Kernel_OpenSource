@@ -10,10 +10,28 @@ menuconfig INPUT_TOUCHSCREEN
 	  If unsure, say Y.
 
 if INPUT_TOUCHSCREEN
+source "drivers/input/touchscreen/nt36672c/Kconfig"
+source "drivers/input/touchscreen/goodix_driver_gt9886/Kconfig"
+source "drivers/input/touchscreen/f4_goodix_driver_gt9886/Kconfig"
+source "drivers/input/touchscreen/fts_521/Kconfig"
+source "drivers/input/touchscreen/gt9897t/Kconfig"
+source "drivers/input/touchscreen/xiaomi/Kconfig"
+
+config TOUCHSCREEN_TDDI_DBCLK
+	bool "TDDI IC enable double click"
+	help
+	  Say Y here if you have a tddi ic and want keep avdd,avee
+	  when suspend.
 
 config TOUCHSCREEN_PROPERTIES
 	def_tristate INPUT
 	depends on INPUT
+
+config SECURE_TOUCH
+	bool "Secure Touch"
+
+config I2C_BY_DMA
+    bool "I2C BY DMA"
 
 config TOUCHSCREEN_88PM860X
 	tristate "Marvell 88PM860x touchscreen"
@@ -1288,13 +1306,15 @@ config TOUCHSCREEN_SYNAPTICS_TCM
 
 source "drivers/input/touchscreen/synaptics_tcm/Kconfig"
 
-config TOUCHSCREEN_COMMON
-	tristate "Longcheer tp info driver"
-	default y
+config TOUCHSCREEN_RAYDIUM_CHIPSET
+	bool "Raydium WT030 touchpanel CHIPSET"
+	depends on I2C
 	help
-	  Say Y here if you have lct tp info connected.
+	  Say Y here if you have a Raydium WT030 CHIPSET touchscreen.
 
 	  If unsure, say N.
+
+endif
 
 config TOUCHSCREEN_NT36xxx_HOSTDL_SPI
 	tristate "Novatek NT36xxx host download SPI driver"
@@ -1304,10 +1324,4 @@ config TOUCHSCREEN_NT36xxx_HOSTDL_SPI
 	  Say Y here if you have a Novatek NT36xxx no flash touchscreen connected
 	  to your system by SPI bus.
 
-	  If unsure, say N.
-
 source "drivers/input/touchscreen/nt36xxx_spi/Kconfig"
-
-source "drivers/input/touchscreen/xiaomi/Kconfig"
-
-endif

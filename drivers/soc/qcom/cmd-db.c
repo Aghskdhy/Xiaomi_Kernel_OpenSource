@@ -111,7 +111,7 @@ static int cmd_db_get_header(u64 query, struct entry_header *eh,
 		struct entry_header *ent;
 
 		if (!rsc_hdr->slv_id)
-			break;
+			continue;
 
 		ent = (struct entry_header *)(start_addr
 				+ sizeof(*cmd_db_header)

@@ -70,27 +70,41 @@ enum hvdcp3_type {
 	HVDCP3_NONE = 0,
 	HVDCP3_CLASSA_18W,
 	HVDCP3_CLASSB_27W,
-	HVDCP3P5,
+	HVDCP3P5_CLASSA_18W,
+	HVDCP3P5_CLASSB_27W,
 };
 
-#define MAIN_CHG_VOTER                  "MAIN_CHG_VOTER"
-#define QC3_MAIN_CHARGER_ICL            2000000
-#define QC3_CHARGER_ICL                 500000
 
-#define QC3P5_BQ_TAPER_FCC_VOTER       "QC3P5_BQ_TAPER_FCC_VOTER"
-#define QC3P5_BQ_TAPER_HYS_MV                  30
-#define QC3P5_BQ_TAPER_DECREASE_STEP_MA                        200
-
+/* QC3.0 */
 #define HVDCP3_CLASS_B_BAT_CURRENT_MA			5400
 #define HVDCP3_CLASS_B_BUS_CURRENT_MA			2700
 #define HVDCP3_CLASS_A_BAT_CURRENT_MA			3600
 #define HVDCP3_CLASS_A_BUS_CURRENT_MA			2100
-#define HVDCP3P5_BUS_CURRENT_MA                                2400
-#define HVDCP3P5_BAT_CURRENT_MA                                4500
+#define MAX_PLUSE_COUNT_ALLOWED				23
+#define HVDCP3_IBUS_MINUS_DEV_VAL			550
+#define HVDCP3_IBUS_PLUS_DEV_VAL			200
+#define HVDCP3_IBAT_MINUS_DEV_VAL			600
+#define HVDCP3_IBAT_PLUS_DEV_VAL			500
+#define FAKE_HVDCP3_VBUS				5500
+#define FAKE_HVDCP3_DP_COUNT				8
+
+/* QC3.5 */
+#define HVDCP3P5_CLASS_B_BAT_CURRENT_MA		5400
+#define HVDCP3P5_CLASS_B_BUS_CURRENT_MA		2700
+#define HVDCP3P5_CLASS_A_BAT_CURRENT_MA		4200
+#define HVDCP3P5_CLASS_A_BUS_CURRENT_MA		2100
+#define MAX_HVDCP3P5_PLUSE_COUNT_ALLOWED		230
+#define HVDCP3P5_IBUS_MINUS_DEV_VAL			200
+#define HVDCP3P5_IBUS_PLUS_DEV_VAL			150
+#define HVDCP3P5_IBAT_MINUS_DEV_VAL			300
+#define HVDCP3P5_IBAT_PLUS_DEV_VAL			200
+
 #define MAX_THERMAL_LEVEL			13
 /* jeita related */
-#define JEITA_WARM_THR			450
+#define JEITA_WARM_THR			480
 #define JEITA_COOL_NOT_ALLOW_CP_THR			100
+
+
 /*
  * add hysteresis for warm threshold to avoid flash
  * charge and normal charge switch frequently at
@@ -178,6 +192,8 @@ struct bq2597x {
 	int  bat_temp;
 	int  bus_temp;
 	int  die_temp;
+	int  bus_error_status;
+	int  sc8551_charge_mode;
 };
 
 struct sw_charger {
@@ -206,7 +222,6 @@ typedef struct {
 	struct bq2597x			bq2597x;
 	struct sw_charger			sw_chager;
 	struct votable		*fcc_votable;
-	struct votable		*usb_icl_votable;
 
 	struct power_supply *fc_psy;
 	struct power_supply *sw_psy;
@@ -216,14 +231,15 @@ typedef struct {
 	bool			jeita_triggered;
 	bool			batt_cell_volt_triggered;
 	bool			is_temp_out_fc2_range;
+	bool			slowly_charging;
 
     struct delayed_work	qc3_pm_work;
 } pm_t;
 
 
 struct sys_config {
-	uint16_t bat_volt_lp_lmt; /*bat volt loop limit*/
-	uint16_t ffc_bat_volt_lmt;
+	int bat_volt_lp_lmt; /*bat volt loop limit*/
+	int ffc_bat_volt_lmt;
 	uint16_t bat_curr_lp_lmt;
 	uint16_t bus_volt_lp_lmt;
 	uint16_t bus_curr_lp_lmt;
@@ -237,6 +253,7 @@ struct sys_config {
 
 	uint16_t min_vbat_start_flash2;
 	bool	cp_sec_enable;
+	bool	qc3p5_supported;
 };
 
 #endif /* SRC_PDLIB_USB_PD_POLICY_MANAGER_H_ */

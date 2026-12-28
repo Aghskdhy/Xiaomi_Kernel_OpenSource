@@ -1,5 +1,6 @@
 /* Copyright (c) 2018, The Linux Foundation. All rights reserved.
- * Copyright (C) 2020 XiaoMi, Inc.
+ * Copyright (C) 2021 XiaoMi, Inc.
+ *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
  * only version 2 as published by the Free Software Foundation.
@@ -134,7 +135,7 @@
 		compatible = "qcom,stub-regulator";
 		regulator-name = "pm6150_l6";
 		qcom,hpm-min-load = <10000>;
-		regulator-min-microvolt = <1096000>;
+		regulator-min-microvolt = <1050000>;
 		regulator-max-microvolt = <1304000>;
 	};
 
@@ -236,8 +237,8 @@
 		compatible = "qcom,stub-regulator";
 		regulator-name = "pm6150_l18";
 		qcom,hpm-min-load = <10000>;
-		regulator-min-microvolt = <1696000>;
-		regulator-max-microvolt = <1904000>;
+		regulator-min-microvolt = <3000000>;
+		regulator-max-microvolt = <3008000>;
 	};
 
 	L19A: pm6150_l19: regulator-pm6150-l19 {

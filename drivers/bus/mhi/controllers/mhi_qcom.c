@@ -33,12 +33,16 @@ struct firmware_info {
 };
 
 static const struct firmware_info firmware_table[] = {
-	{.dev_id = 0x307, .fw_image = "sdx60m/sbl1.mbn"},
-	{.dev_id = 0x306, .fw_image = "sdx55m/sbl1.mbn"},
+	{.dev_id = 0x308, .fw_image = "sdx65m/xbl.elf",
+	 .edl_image = "sdx65m/edl.mbn"},
+	{.dev_id = 0x307, .fw_image = "sdx60m/sbl1.mbn",
+	 .edl_image = "sdx60m/edl.mbn"},
+	{.dev_id = 0x306, .fw_image = "sdx55m/sbl1.mbn",
+	 .edl_image = "sdx55m/edl.mbn"},
 	{.dev_id = 0x305, .fw_image = "sdx50m/sbl1.mbn"},
 	{.dev_id = 0x304, .fw_image = "sbl.mbn", .edl_image = "edl.mbn"},
 	/* default, set to debug.mbn */
-	{.fw_image = "debug.mbn"},
+	{.fw_image = "debug.mbn", .edl_image = "debug.mbn"},
 };
 
 static int debug_mode;
@@ -819,9 +823,6 @@ static struct mhi_controller *mhi_register_controller(struct pci_dev *pci_dev)
 	atomic_set(&mhi_cntrl->write_idx, -1);
 
 skip_offload:
-	if (sysfs_create_group(&mhi_cntrl->mhi_dev->dev.kobj, &mhi_qcom_group))
-		MHI_CNTRL_ERR("Error while creating the sysfs group\n");
-
 	return mhi_cntrl;
 
 error_free_wq:
@@ -907,6 +908,7 @@ static struct pci_device_id mhi_pcie_device_id[] = {
 	{PCI_DEVICE(MHI_PCIE_VENDOR_ID, 0x0305)},
 	{PCI_DEVICE(MHI_PCIE_VENDOR_ID, 0x0306)},
 	{PCI_DEVICE(MHI_PCIE_VENDOR_ID, 0x0307)},
+	{PCI_DEVICE(MHI_PCIE_VENDOR_ID, 0x0308)},
 	{PCI_DEVICE(MHI_PCIE_VENDOR_ID, MHI_PCIE_DEBUG_ID)},
 	{0},
 };

@@ -20,6 +20,7 @@
 #include <linux/slab.h>
 #include <linux/pmic-voter.h>
 #include "step-chg-jeita.h"
+#include "battery.h"
 
 #define STEP_CHG_VOTER		"STEP_CHG_VOTER"
 #define JEITA_VOTER		"JEITA_VOTER"
@@ -1014,6 +1015,19 @@ static int handle_jeita(struct step_chg_info *chip)
 	}
 
 set_jeita_fv:
+	/* smart charging: hold float voltage at vbat once the charge
+	 * limit is reached; JEITA fv resumes below limit - 2%.
+	 */
+	if (fv_uv > 0) {
+		rc = power_supply_get_property(chip->bms_psy,
+				POWER_SUPPLY_PROP_CAPACITY, &pval);
+		if (!rc && qcom_battery_charge_limit_reached(pval.intval)) {
+			rc = power_supply_get_property(chip->batt_psy,
+				POWER_SUPPLY_PROP_VOLTAGE_NOW, &pval);
+			if (!rc && pval.intval > 0 && pval.intval < fv_uv)
+				fv_uv = pval.intval;
+		}
+	}
 	vote(chip->fv_votable, JEITA_VOTER, fv_uv ? true : false, fv_uv);
 
 update_time:

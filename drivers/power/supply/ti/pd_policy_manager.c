@@ -26,6 +26,9 @@
 #include <linux/pmic-voter.h>
 #include <linux/fb.h>
 #include <drm/drm_notifier.h>
+
+/* smart charging limit owned by qcom battery driver (100 = off) */
+extern int qcom_battery_charge_limit_reached(int capacity);
 #include <soc/qcom/subsystem_notif.h>
 #include <linux/netdevice.h>
 #include <linux/rtnetlink.h>
@@ -1089,6 +1092,8 @@ static int usbpd_pm_sm(struct usbpd_pm *pdpm)
 			pr_info("fcdbg fc2 gated: screen on (waiting idle)\n");
 		} else if (!usbpd_pm_airplane_active(pdpm)) {
 			pr_info("fcdbg fc2 gated: not airplane (waiting airplane mode)\n");
+		} else if (usbpd_pm_at_charge_limit(pdpm)) {
+			pr_info("fcdbg fc2 gated: charge limit reached\n");
 		} else {
 			pr_info("batt_volt-%d is ok, start flash charging\n",
 					pdpm->cp.vbat_volt);
@@ -1214,6 +1219,12 @@ static int usbpd_pm_sm(struct usbpd_pm *pdpm)
 
 	case PD_PM_STATE_FC2_TUNE:
 		usbpd_update_pps_status(pdpm);
+
+		if (usbpd_pm_at_charge_limit(pdpm)) {
+			pr_info("fcdbg fc2 charge limit reached, exit to switch charging\n");
+			usbpd_pm_move_state(pdpm, PD_PM_STATE_FC2_EXIT);
+			break;
+		}
 
 		ret = usbpd_pm_fc2_charge_algo(pdpm);
 		if (ret == PM_ALGO_RET_THERM_FAULT) {
@@ -1577,6 +1588,23 @@ static void usbpd_pm_register_modem_notif(struct usbpd_pm *pdpm)
 		return;
 	pdpm->ssr_notif_handle = handle;
 	pr_info("fcdbg modem notif registered\n");
+}
+
+static bool usbpd_pm_at_charge_limit(struct usbpd_pm *pdpm)
+{
+	union power_supply_propval pval = {0,};
+	int rc;
+
+	usbpd_check_batt_psy(pdpm);
+	if (!pdpm->sw_psy)
+		return false;
+
+	rc = power_supply_get_property(pdpm->sw_psy,
+			POWER_SUPPLY_PROP_CAPACITY, &pval);
+	if (rc < 0)
+		return false;
+
+	return qcom_battery_charge_limit_reached(pval.intval);
 }
 
 static bool usbpd_pm_cellular_off(struct usbpd_pm *pdpm)

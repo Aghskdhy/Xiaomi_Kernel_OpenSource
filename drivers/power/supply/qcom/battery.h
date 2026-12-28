@@ -24,4 +24,6 @@ struct charger_param {
 
 int qcom_batt_init(struct charger_param *param);
 void qcom_batt_deinit(void);
+int qcom_battery_charge_limit(void);
+int qcom_battery_charge_limit_reached(int capacity);
 #endif /* __BATTERY_H */

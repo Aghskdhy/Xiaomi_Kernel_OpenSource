@@ -61,6 +61,8 @@ struct pl_data {
 	int			main_fcc_ua;
 	int			restricted_current;
 	bool			restricted_charging_enabled;
+	int			charge_limit;
+	bool			charge_limit_reached;
 	struct votable		*fcc_votable;
 	struct votable		*fv_votable;
 	struct votable		*pl_disable_votable;
@@ -144,6 +146,7 @@ enum {
 	RESTRICT_CHG_ENABLE,
 	RESTRICT_CHG_CURRENT,
 	FCC_STEPPING_IN_PROGRESS,
+	CHARGE_LIMIT,
 };
 
 enum {
@@ -589,6 +592,39 @@ static ssize_t restrict_cur_store(struct class *c, struct class_attribute *attr,
 static CLASS_ATTR_RW(restrict_cur);
 
 /****************************
+ * SMART CHARGING (CHARGE LIMIT) *
+ ****************************/
+static ssize_t charge_limit_show(struct class *c,
+		struct class_attribute *attr, char *ubuf)
+{
+	struct pl_data *chip = container_of(c, struct pl_data,
+			qcom_batt_class);
+
+	return snprintf(ubuf, PAGE_SIZE, "%d\n", chip->charge_limit);
+}
+
+static ssize_t charge_limit_store(struct class *c,
+		struct class_attribute *attr, const char *ubuf, size_t count)
+{
+	struct pl_data *chip = container_of(c, struct pl_data,
+			qcom_batt_class);
+	unsigned long val;
+
+	if (kstrtoul(ubuf, 10, &val))
+		return -EINVAL;
+
+	/* 0 or >100 disables the limit (allow full charge) */
+	if (val == 0 || val > 100)
+		val = 100;
+	chip->charge_limit = val;
+	chip->charge_limit_reached = false;
+	pr_info("smart charging: charge limit set to %lu%%\n", val);
+
+	return count;
+}
+static CLASS_ATTR_RW(charge_limit);
+
+/****************************
  * FCC STEPPING IN PROGRESS *
  ****************************/
 static ssize_t fcc_stepping_in_progress_show(struct class *c,
@@ -606,11 +642,44 @@ static struct attribute *batt_class_attrs[] = {
 	[SLAVE_PCT]		= &class_attr_slave_pct.attr,
 	[RESTRICT_CHG_ENABLE]	= &class_attr_restrict_chg.attr,
 	[RESTRICT_CHG_CURRENT]	= &class_attr_restrict_cur.attr,
+	[CHARGE_LIMIT]		= &class_attr_charge_limit.attr,
 	[FCC_STEPPING_IN_PROGRESS]
 				= &class_attr_fcc_stepping_in_progress.attr,
 	NULL,
 };
 ATTRIBUTE_GROUPS(batt_class);
+
+int qcom_battery_charge_limit(void)
+{
+	return the_chip ? the_chip->charge_limit : 100;
+}
+
+int qcom_battery_charge_limit_reached(int capacity)
+{
+	struct pl_data *chip = the_chip;
+	int limit;
+
+	if (!chip || capacity < 0)
+		return 0;
+
+	limit = chip->charge_limit;
+	if (limit <= 0 || limit >= 100) {
+		chip->charge_limit_reached = false;
+		return 0;
+	}
+
+	if (capacity >= limit && !chip->charge_limit_reached) {
+		chip->charge_limit_reached = true;
+		pr_info("smart charging: charge limit %d%% reached (capacity %d%%)\n",
+			limit, capacity);
+	} else if (capacity <= limit - 2 && chip->charge_limit_reached) {
+		chip->charge_limit_reached = false;
+		pr_info("smart charging: charging resumed (capacity %d%%)\n",
+			capacity);
+	}
+
+	return chip->charge_limit_reached;
+}
 
 /*********
  *  FCC  *
@@ -2097,6 +2166,8 @@ int qcom_batt_init(struct charger_param *chg_param)
 		pr_err("couldn't register pl_data sysfs class rc = %d\n", rc);
 		goto unreg_notifier;
 	}
+
+	chip->charge_limit = 80;
 
 	the_chip = chip;
 

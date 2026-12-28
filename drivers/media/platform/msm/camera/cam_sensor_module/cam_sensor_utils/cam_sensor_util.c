@@ -1825,6 +1825,9 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 		CAM_ERR(CAM_SENSOR,
 			"Failed to post init shared pinctrl");
 
+	CAM_INFO(CAM_SENSOR, "camdbg util_power_up done size=%d",
+		ctrl->power_setting_size);
+
 	return 0;
 power_up_failed:
 	CAM_ERR(CAM_SENSOR, "failed");
@@ -1984,6 +1987,10 @@ int cam_sensor_util_power_down(struct cam_sensor_power_ctrl_t *ctrl,
 		CAM_ERR(CAM_SENSOR, "failed: num_vreg %d", num_vreg);
 		return -EINVAL;
 	}
+
+	CAM_INFO(CAM_SENSOR,
+		"camdbg util_power_down enter pd_size=%d size=%d",
+		ctrl->power_down_setting_size, ctrl->power_setting_size);
 
 	if (ctrl->power_down_setting_size > MAX_POWER_CONFIG) {
 		CAM_ERR(CAM_SENSOR, "Invalid: power setting size %d",
@@ -2149,6 +2156,9 @@ int cam_sensor_util_power_down(struct cam_sensor_power_ctrl_t *ctrl,
 	ctrl->cam_pinctrl_status = 0;
 
 	cam_sensor_util_request_gpio_table(soc_info, 0);
+
+	CAM_INFO(CAM_SENSOR, "camdbg util_power_down done pd_size=%d",
+		ctrl->power_down_setting_size);
 
 	return 0;
 }

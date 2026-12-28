@@ -81,6 +81,10 @@ irqreturn_t cam_cci_irq(int irq_num, void *data)
 			cci_master_info = &cci_dev->cci_master_info[MASTER_0];
 			cci_dev->cci_master_info[MASTER_0].reset_pending =
 				FALSE;
+			CAM_INFO(CAM_CCI,
+				"camdbg RST_DONE M0 status=%d will_complete=%d",
+				cci_master_info->status,
+				!cci_master_info->status);
 			if (!cci_master_info->status)
 				complete(&cci_master_info->reset_complete);
 			cci_master_info->status = 0;
@@ -89,6 +93,10 @@ irqreturn_t cam_cci_irq(int irq_num, void *data)
 			cci_master_info = &cci_dev->cci_master_info[MASTER_1];
 			cci_dev->cci_master_info[MASTER_1].reset_pending =
 				FALSE;
+			CAM_INFO(CAM_CCI,
+				"camdbg RST_DONE M1 status=%d will_complete=%d",
+				cci_master_info->status,
+				!cci_master_info->status);
 			if (!cci_master_info->status)
 				complete(&cci_master_info->reset_complete);
 			cci_master_info->status = 0;
@@ -224,6 +232,14 @@ irqreturn_t cam_cci_irq(int irq_num, void *data)
 	}
 	if (irq_status0 & CCI_IRQ_STATUS_0_I2C_M0_ERROR_BMSK) {
 		cci_dev->cci_master_info[MASTER_0].status = -EINVAL;
+		CAM_ERR(CAM_CCI,
+			"camdbg IRQ-ERROR M0 done_pending=[%d,%d] q_free=[%d,%d] reset_pending=%d irq0=0x%x",
+			atomic_read(&cci_dev->cci_master_info[MASTER_0].done_pending[QUEUE_0]),
+			atomic_read(&cci_dev->cci_master_info[MASTER_0].done_pending[QUEUE_1]),
+			atomic_read(&cci_dev->cci_master_info[MASTER_0].q_free[QUEUE_0]),
+			atomic_read(&cci_dev->cci_master_info[MASTER_0].q_free[QUEUE_1]),
+			cci_dev->cci_master_info[MASTER_0].reset_pending,
+			irq_status0);
 		if (irq_status0 & CCI_IRQ_STATUS_0_I2C_M0_NACK_ERROR_BMSK)
 			CAM_ERR(CAM_CCI, "Base:%pK, M0 NACK ERROR: 0x%x",
 				base, irq_status0);
@@ -239,6 +255,14 @@ irqreturn_t cam_cci_irq(int irq_num, void *data)
 	}
 	if (irq_status0 & CCI_IRQ_STATUS_0_I2C_M1_ERROR_BMSK) {
 		cci_dev->cci_master_info[MASTER_1].status = -EINVAL;
+		CAM_ERR(CAM_CCI,
+			"camdbg IRQ-ERROR M1 done_pending=[%d,%d] q_free=[%d,%d] reset_pending=%d irq0=0x%x",
+			atomic_read(&cci_dev->cci_master_info[MASTER_1].done_pending[QUEUE_0]),
+			atomic_read(&cci_dev->cci_master_info[MASTER_1].done_pending[QUEUE_1]),
+			atomic_read(&cci_dev->cci_master_info[MASTER_1].q_free[QUEUE_0]),
+			atomic_read(&cci_dev->cci_master_info[MASTER_1].q_free[QUEUE_1]),
+			cci_dev->cci_master_info[MASTER_1].reset_pending,
+			irq_status0);
 		if (irq_status0 & CCI_IRQ_STATUS_0_I2C_M0_NACK_ERROR_BMSK)
 			CAM_ERR(CAM_CCI, "Base:%pK, M1 NACK ERROR: 0x%x",
 				base, irq_status0);

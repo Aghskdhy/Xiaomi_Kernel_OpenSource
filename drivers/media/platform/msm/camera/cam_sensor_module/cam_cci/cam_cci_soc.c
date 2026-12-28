@@ -46,6 +46,12 @@ int cam_cci_init(struct v4l2_subdev *sd,
 
 	CAM_DBG(CAM_CCI, "Base address %pK", base);
 
+	CAM_INFO(CAM_CCI,
+		"camdbg cci-init enter master=%d ref_count=%d state=%d status=%d reset_pending=%d",
+		master, cci_dev->ref_count, cci_dev->cci_state,
+		cci_dev->cci_master_info[master].status,
+		cci_dev->cci_master_info[master].reset_pending);
+
 	if (cci_dev->ref_count++) {
 		CAM_DBG(CAM_CCI, "ref_count %d", cci_dev->ref_count);
 		CAM_DBG(CAM_CCI, "master %d", master);
@@ -75,6 +81,11 @@ int cam_cci_init(struct v4l2_subdev *sd,
 				CCI_TIMEOUT);
 			if (rc <= 0)
 				CAM_ERR(CAM_CCI, "wait failed %d", rc);
+			CAM_ERR(CAM_CCI,
+				"camdbg cci-init reinit master=%d ref_count=%d rc=%d status=%d reset_pending=%d",
+				master, cci_dev->ref_count, rc,
+				cci_dev->cci_master_info[master].status,
+				cci_dev->cci_master_info[master].reset_pending);
 			mutex_unlock(&cci_dev->cci_master_info[master].mutex);
 		}
 		return 0;
@@ -383,6 +394,9 @@ int cam_cci_soc_release(struct cci_device *cci_dev)
 	uint8_t i = 0, rc = 0;
 	struct cam_hw_soc_info *soc_info =
 		&cci_dev->soc_info;
+
+	CAM_INFO(CAM_CCI, "camdbg cci-release enter ref_count=%d state=%d",
+		cci_dev->ref_count, cci_dev->cci_state);
 
 	if (!cci_dev->ref_count || cci_dev->cci_state != CCI_STATE_ENABLED) {
 		CAM_ERR(CAM_CCI, "invalid ref count %d / cci state %d",

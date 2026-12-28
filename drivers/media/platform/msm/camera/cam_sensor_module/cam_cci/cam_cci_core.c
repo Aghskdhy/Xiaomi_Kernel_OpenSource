@@ -55,6 +55,10 @@ static void cam_cci_flush_queue(struct cci_device *cci_dev,
 	cam_io_w_mb(1 << master, base + CCI_HALT_REQ_ADDR);
 	rc = wait_for_completion_timeout(
 		&cci_dev->cci_master_info[master].reset_complete, CCI_TIMEOUT);
+	CAM_ERR(CAM_CCI,
+		"camdbg flush halt-wait master=%d rc=%d status=%d reset_pending=%d",
+		master, rc, cci_dev->cci_master_info[master].status,
+		cci_dev->cci_master_info[master].reset_pending);
 	if (rc < 0) {
 		CAM_ERR(CAM_CCI, "wait failed");
 	} else if (rc == 0) {
@@ -77,6 +81,10 @@ static void cam_cci_flush_queue(struct cci_device *cci_dev,
 			CCI_TIMEOUT);
 		if (rc <= 0)
 			CAM_ERR(CAM_CCI, "wait failed %d", rc);
+		CAM_ERR(CAM_CCI,
+			"camdbg flush reset-wait master=%d rc=%d status=%d reset_pending=%d",
+			master, rc, cci_dev->cci_master_info[master].status,
+			cci_dev->cci_master_info[master].reset_pending);
 	}
 }
 
@@ -260,10 +268,33 @@ static uint32_t cam_cci_wait(struct cci_device *cci_dev,
 		if (rc == 0)
 			rc = -ETIMEDOUT;
 		cam_cci_flush_queue(cci_dev, master);
+		CAM_ERR(CAM_CCI,
+			"camdbg wait-timeout master=%d queue=%d rc=%d status=%d q_free=%d done_pending=%d reset_pending=%d cur=0x%x exec=0x%x irq0=0x%x irq1=0x%x",
+			master, queue, rc,
+			cci_dev->cci_master_info[master].status,
+			atomic_read(&cci_dev->cci_master_info[master].q_free[queue]),
+			atomic_read(&cci_dev->cci_master_info[master].done_pending[queue]),
+			cci_dev->cci_master_info[master].reset_pending,
+			cam_io_r_mb(cci_dev->soc_info.reg_map[0].mem_base +
+				CCI_I2C_M0_Q0_CUR_WORD_CNT_ADDR +
+				master * 0x200 + queue * 0x100),
+			cam_io_r_mb(cci_dev->soc_info.reg_map[0].mem_base +
+				CCI_I2C_M0_Q0_EXEC_WORD_CNT_ADDR +
+				master * 0x200 + queue * 0x100),
+			cam_io_r_mb(cci_dev->soc_info.reg_map[0].mem_base +
+				CCI_IRQ_STATUS_0_ADDR),
+			cam_io_r_mb(cci_dev->soc_info.reg_map[0].mem_base +
+				CCI_IRQ_STATUS_1_ADDR));
 		return rc;
 	}
 	rc = cci_dev->cci_master_info[master].status;
 	if (rc < 0) {
+		CAM_ERR(CAM_CCI,
+			"camdbg wait-negstatus master=%d queue=%d status=%d done_pending=%d q_free=%d reset_pending=%d",
+			master, queue, rc,
+			atomic_read(&cci_dev->cci_master_info[master].done_pending[queue]),
+			atomic_read(&cci_dev->cci_master_info[master].q_free[queue]),
+			cci_dev->cci_master_info[master].reset_pending);
 		CAM_ERR(CAM_CCI, "failed rc %d", rc);
 		return rc;
 	}
@@ -668,6 +699,17 @@ static int32_t cam_cci_data_queue(struct cci_device *cci_dev,
 		return -EINVAL;
 	}
 	reg_offset = master * 0x200 + queue * 0x100;
+
+	if (atomic_read(&cci_dev->cci_master_info[master].done_pending[queue]) ||
+		cci_dev->cci_master_info[master].status) {
+		CAM_ERR(CAM_CCI,
+			"camdbg stale-entry master=%d queue=%d sid=0x%x status=%d done_pending=%d q_free=%d reset_pending=%d",
+			master, queue, c_ctrl->cci_info->sid,
+			cci_dev->cci_master_info[master].status,
+			atomic_read(&cci_dev->cci_master_info[master].done_pending[queue]),
+			atomic_read(&cci_dev->cci_master_info[master].q_free[queue]),
+			cci_dev->cci_master_info[master].reset_pending);
+	}
 
 	cam_io_w_mb(cci_dev->cci_wait_sync_cfg.cid,
 		base + CCI_SET_CID_SYNC_TIMER_ADDR +

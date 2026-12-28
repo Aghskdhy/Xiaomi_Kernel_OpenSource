@@ -591,6 +591,10 @@ void cam_sensor_shutdown(struct cam_sensor_ctrl_t *s_ctrl)
 		&s_ctrl->sensordata->power_info;
 	int rc = 0;
 
+	CAM_INFO(CAM_SENSOR,
+		"camdbg shutdown check idx=%d state=%d probe_ok=%d",
+		s_ctrl->soc_info.index, s_ctrl->sensor_state,
+		s_ctrl->is_probe_succeed);
 	if ((s_ctrl->sensor_state == CAM_SENSOR_INIT) &&
 		(s_ctrl->is_probe_succeed == 0))
 		return;
@@ -618,6 +622,8 @@ void cam_sensor_shutdown(struct cam_sensor_ctrl_t *s_ctrl)
 	s_ctrl->is_probe_succeed = 0;
 	s_ctrl->last_flush_req = 0;
 	s_ctrl->sensor_state = CAM_SENSOR_INIT;
+	CAM_INFO(CAM_SENSOR, "camdbg shutdown done idx=%d",
+		s_ctrl->soc_info.index);
 }
 
 int cam_sensor_match_id(struct cam_sensor_ctrl_t *s_ctrl)
@@ -1225,6 +1231,10 @@ int cam_sensor_power_up(struct cam_sensor_ctrl_t *s_ctrl)
 	if (rc < 0)
 		CAM_ERR(CAM_SENSOR, "cci_init failed: rc: %d", rc);
 
+	CAM_INFO(CAM_SENSOR,
+		"camdbg power_up done idx=%d master=%d rc=%d",
+		soc_info->index, s_ctrl->cci_i2c_master, rc);
+
 	return rc;
 }
 
@@ -1246,6 +1256,10 @@ int cam_sensor_power_down(struct cam_sensor_ctrl_t *s_ctrl)
 		CAM_ERR(CAM_SENSOR, "failed: power_info %pK", power_info);
 		return -EINVAL;
 	}
+	CAM_INFO(CAM_SENSOR,
+		"camdbg power_down enter idx=%d state=%d master=%d pd_size=%d",
+		soc_info->index, s_ctrl->sensor_state, s_ctrl->cci_i2c_master,
+		power_info->power_down_setting_size);
 	rc = cam_sensor_util_power_down(power_info, soc_info);
 	if (rc < 0) {
 		CAM_ERR(CAM_SENSOR, "power down the core is failed:%d", rc);
@@ -1263,6 +1277,9 @@ int cam_sensor_power_down(struct cam_sensor_ctrl_t *s_ctrl)
 	}
 
 	camera_io_release(&(s_ctrl->io_master_info));
+
+	CAM_INFO(CAM_SENSOR, "camdbg power_down done idx=%d rc=%d",
+		soc_info->index, rc);
 
 	return rc;
 }

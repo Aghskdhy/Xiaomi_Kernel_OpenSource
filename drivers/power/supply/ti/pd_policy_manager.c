@@ -1113,10 +1113,11 @@ static int usbpd_pm_sm(struct usbpd_pm *pdpm)
 			pdpm->request_current = pdpm->apdo_max_curr;
 		}
 
-		usbpd_select_pdo(pdpm->pd, pdpm->apdo_selected_pdo,
+		rc = usbpd_select_pdo(pdpm->pd, pdpm->apdo_selected_pdo,
 				pdpm->request_voltage * 1000, pdpm->request_current * 1000);
-		pr_debug("request_voltage:%d, request_current:%d\n",
-				pdpm->request_voltage, pdpm->request_current);
+		pr_info("fcdbg ENTRY_1 select rc=%d req_v=%d req_c=%d apdo_pos=%d apdo_max_v=%d apdo_max_c=%d\n",
+			rc, pdpm->request_voltage, pdpm->request_current,
+			pdpm->apdo_selected_pdo, pdpm->apdo_max_volt, pdpm->apdo_max_curr);
 
 		usbpd_pm_move_state(pdpm, PD_PM_STATE_FC2_ENTRY_2);
 
@@ -1124,20 +1125,25 @@ static int usbpd_pm_sm(struct usbpd_pm *pdpm)
 		break;
 
 	case PD_PM_STATE_FC2_ENTRY_2:
-		pr_info("tune adapter volt %d , vbatt %d\n",
-					pdpm->cp.vbus_volt, pdpm->cp.vbat_volt);
+		pr_info("fcdbg tune vbus=%d vbat=%d req_v=%d req_c=%d retry=%d win_lo=%d win_hi=%d\n",
+					pdpm->cp.vbus_volt, pdpm->cp.vbat_volt,
+					pdpm->request_voltage, pdpm->request_current, tune_vbus_retry,
+					pdpm->cp.vbat_volt * 2 + BUS_VOLT_INIT_UP - 50,
+					pdpm->cp.vbat_volt * 2 + BUS_VOLT_INIT_UP + 200);
 		if (pdpm->cp.vbus_volt < (pdpm->cp.vbat_volt * 2 + BUS_VOLT_INIT_UP - 50)) {
 			tune_vbus_retry++;
 			pdpm->request_voltage += STEP_MV;
-			usbpd_select_pdo(pdpm->pd, pdpm->apdo_selected_pdo,
+			rc = usbpd_select_pdo(pdpm->pd, pdpm->apdo_selected_pdo,
 						pdpm->request_voltage * 1000,
 						pdpm->request_current * 1000);
+			pr_info("fcdbg ENTRY_2 up rc=%d req_v=%d\n", rc, pdpm->request_voltage);
 		} else if (pdpm->cp.vbus_volt > (pdpm->cp.vbat_volt * 2 + BUS_VOLT_INIT_UP + 200)) {
 			tune_vbus_retry++;
 			pdpm->request_voltage -= STEP_MV;
-			usbpd_select_pdo(pdpm->pd, pdpm->apdo_selected_pdo,
+			rc = usbpd_select_pdo(pdpm->pd, pdpm->apdo_selected_pdo,
 						pdpm->request_voltage * 1000,
 						pdpm->request_current * 1000);
+			pr_info("fcdbg ENTRY_2 down rc=%d req_v=%d\n", rc, pdpm->request_voltage);
 		} else {
 			pr_info("adapter volt tune ok, retry %d times\n", tune_vbus_retry);
 					usbpd_pm_move_state(pdpm, PD_PM_STATE_FC2_ENTRY_3);

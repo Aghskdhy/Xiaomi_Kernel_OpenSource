@@ -24,6 +24,7 @@
 #include <linux/platform_device.h>
 #include <linux/poll.h>
 #include <linux/pmic-voter.h>
+#include <linux/fb.h>
 #include <drm/drm_notifier.h>
 #include <soc/qcom/subsystem_notif.h>
 

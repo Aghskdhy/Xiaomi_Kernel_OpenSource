@@ -71,10 +71,10 @@ enum pm_state {
 
 #define NON_VERIFIED_PPS_FCC_MAX		3000
 #define MAX_THERMAL_LEVEL			13
-#define JEITA_WARM_THR			480
-#define JEITA_COOL_THR			100
-#define JEITA_BYPASS_WARM_THR		480
-#define JEITA_BYPASS_COOL_THR		100
+#define JEITA_WARM_THR			430
+#define JEITA_COOL_THR			150
+#define JEITA_BYPASS_WARM_THR		430
+#define JEITA_BYPASS_COOL_THR		150
 
 #define PDO_MAX_NUM			7
 /*
@@ -228,6 +228,13 @@ struct usbpd_pm {
 	/* jeita or thermal related */
 	bool			jeita_triggered;
 	bool			is_temp_out_fc2_range;
+
+	/* FC2 entry gate: idle (screen off) + airplane (modem off) */
+	bool		screen_on;
+	bool		modem_online;
+	struct notifier_block fb_nb;
+	struct notifier_block ssr_nb;
+	void		*ssr_notif_handle;
 };
 
 struct pdpm_config {

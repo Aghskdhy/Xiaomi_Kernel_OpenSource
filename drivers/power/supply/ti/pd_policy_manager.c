@@ -24,6 +24,8 @@
 #include <linux/platform_device.h>
 #include <linux/poll.h>
 #include <linux/pmic-voter.h>
+#include <linux/fb.h>
+#include <soc/qcom/subsystem_notif.h>
 
 #include "pd_policy_manager.h"
 
@@ -1022,6 +1024,8 @@ static void usbpd_pm_move_state(struct usbpd_pm *pdpm, enum pm_state state)
 	pdpm->state = state;
 }
 
+static void usbpd_pm_register_modem_notif(struct usbpd_pm *pdpm);
+
 static int usbpd_pm_sm(struct usbpd_pm *pdpm)
 {
 	int ret;
@@ -1039,6 +1043,7 @@ static int usbpd_pm_sm(struct usbpd_pm *pdpm)
 		stop_sw = false;
 		recover = false;
 		request_fail_count = 0;
+		usbpd_pm_register_modem_notif(pdpm);
 
 		usbpd_pm_check_slowly_charging_enabled(pdpm);
 		pd_get_batt_current_thermal_level(pdpm, &thermal_level);
@@ -1074,6 +1079,10 @@ static int usbpd_pm_sm(struct usbpd_pm *pdpm)
 			pr_info("thermal too high or batt temp is out of fc2 range, waiting...\n");
 		} else if (pdpm->sw.slowly_charging) {
 			pr_info("slowly charging feature is on, waiting...\n");
+		} else if (pdpm->screen_on) {
+			pr_info("fcdbg fc2 gated: screen on (waiting idle)\n");
+		} else if (pdpm->modem_online) {
+			pr_info("fcdbg fc2 gated: modem online (waiting airplane mode)\n");
 		} else {
 			pr_info("batt_volt-%d is ok, start flash charging\n",
 					pdpm->cp.vbat_volt);
@@ -1510,6 +1519,60 @@ static int pd_policy_parse_dt(struct usbpd_pm *pdpm)
 	return rc;
 }
 
+static int usbpd_pm_fb_notifier_cb(struct notifier_block *nb,
+		unsigned long val, void *data)
+{
+	struct usbpd_pm *pdpm = container_of(nb, struct usbpd_pm, fb_nb);
+	struct fb_event *event = data;
+	int *blank;
+
+	if (val != FB_EVENT_BLANK || !event || !event->data)
+		return 0;
+
+	blank = event->data;
+	if (*blank == FB_BLANK_POWERDOWN) {
+		pdpm->screen_on = false;
+		pr_info("fcdbg screen off, FC2 idle gate open\n");
+	} else if (*blank == FB_BLANK_UNBLANK) {
+		pdpm->screen_on = true;
+		pr_info("fcdbg screen on, FC2 gated\n");
+	}
+	return 0;
+}
+
+static int usbpd_pm_ssr_notifier_cb(struct notifier_block *nb,
+		unsigned long action, void *data)
+{
+	struct usbpd_pm *pdpm = container_of(nb, struct usbpd_pm, ssr_nb);
+
+	switch (action) {
+	case SUBSYS_AFTER_POWERUP:
+		pdpm->modem_online = true;
+		pr_info("fcdbg modem online, FC2 gated (not airplane)\n");
+		break;
+	case SUBSYS_AFTER_SHUTDOWN:
+		pdpm->modem_online = false;
+		pr_info("fcdbg modem offline (airplane), FC2 idle gate open\n");
+		break;
+	default:
+		break;
+	}
+	return 0;
+}
+
+static void usbpd_pm_register_modem_notif(struct usbpd_pm *pdpm)
+{
+	void *handle;
+
+	if (pdpm->ssr_notif_handle)
+		return;
+	handle = subsys_notif_register_notifier("modem", &pdpm->ssr_nb);
+	if (!handle || IS_ERR(handle))
+		return;
+	pdpm->ssr_notif_handle = handle;
+	pr_info("fcdbg modem notif registered\n");
+}
+
 static int usbpd_pm_probe(struct platform_device *pdev)
 {
 	int ret = 0;
@@ -1547,12 +1610,26 @@ static int usbpd_pm_probe(struct platform_device *pdev)
 	pdpm->nb.notifier_call = usbpd_psy_notifier_cb;
 	power_supply_reg_notifier(&pdpm->nb);
 
+	pdpm->screen_on = true;
+	pdpm->modem_online = true;
+
+	pdpm->fb_nb.notifier_call = usbpd_pm_fb_notifier_cb;
+	if (fb_register_client(&pdpm->fb_nb))
+		pr_err("fcdbg fb_register_client failed\n");
+
+	pdpm->ssr_nb.notifier_call = usbpd_pm_ssr_notifier_cb;
+	usbpd_pm_register_modem_notif(pdpm);
+
 	return ret;
 }
 
 static int usbpd_pm_remove(struct platform_device *pdev)
 {
 	power_supply_unreg_notifier(&__pdpm->nb);
+	fb_unregister_client(&__pdpm->fb_nb);
+	if (__pdpm->ssr_notif_handle)
+		subsys_notif_unregister_notifier(__pdpm->ssr_notif_handle,
+						&__pdpm->ssr_nb);
 	cancel_delayed_work(&__pdpm->pm_work);
 	cancel_work(&__pdpm->cp_psy_change_work);
 	cancel_work(&__pdpm->usb_psy_change_work);

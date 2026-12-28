@@ -1146,6 +1146,12 @@ static int usbpd_pm_sm(struct usbpd_pm *pdpm)
 			pr_info("fcdbg ENTRY_2 down rc=%d req_v=%d\n", rc, pdpm->request_voltage);
 		} else {
 			pr_info("adapter volt tune ok, retry %d times\n", tune_vbus_retry);
+			pdpm->request_voltage = pdpm->cp.vbus_volt;
+			rc = usbpd_select_pdo(pdpm->pd, pdpm->apdo_selected_pdo,
+					pdpm->request_voltage * 1000,
+					pdpm->request_current * 1000);
+			pr_info("fcdbg ENTRY_2 clamp req_v=%d rc=%d\n",
+				pdpm->request_voltage, rc);
 					usbpd_pm_move_state(pdpm, PD_PM_STATE_FC2_ENTRY_3);
 			break;
 		}

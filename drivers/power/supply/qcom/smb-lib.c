@@ -1842,8 +1842,15 @@ int smblib_get_prop_batt_status(struct smb_charger *chg,
 {
 	union power_supply_propval pval = {0, };
 	bool usb_online, dc_online, qnovo_en;
+	bool fc2_active;
 	u8 stat, pt_en_cmd;
 	int rc;
+
+	extern bool usbpd_pm_is_fc2_active(void)
+		__attribute__((weak));
+
+	fc2_active = usbpd_pm_is_fc2_active &&
+		     usbpd_pm_is_fc2_active();
 
 	rc = smblib_get_prop_usb_online(chg, &pval);
 	if (rc < 0) {
@@ -1852,6 +1859,11 @@ int smblib_get_prop_batt_status(struct smb_charger *chg,
 		return rc;
 	}
 	usb_online = (bool)pval.intval;
+	/* During FC2 the charge pump feeds the battery while
+	 * smb5 is disabled; its USBIN path then reads offline.
+	 */
+	if (!usb_online && fc2_active)
+		usb_online = true;
 
 	rc = smblib_get_prop_dc_online(chg, &pval);
 	if (rc < 0) {
@@ -1895,10 +1907,18 @@ int smblib_get_prop_batt_status(struct smb_charger *chg,
 		val->intval = POWER_SUPPLY_STATUS_FULL;
 		break;
 	case DISABLE_CHARGE:
-		val->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;
+		/* smb5 disabled on purpose during FC2 (charge pump
+		 * is charging); report CHARGING so userspace health
+		 * does not show "discharging" while plugged.
+		 */
+		val->intval = fc2_active ?
+			POWER_SUPPLY_STATUS_CHARGING :
+			POWER_SUPPLY_STATUS_NOT_CHARGING;
 		break;
 	default:
-		val->intval = POWER_SUPPLY_STATUS_UNKNOWN;
+		val->intval = fc2_active ?
+			POWER_SUPPLY_STATUS_CHARGING :
+			POWER_SUPPLY_STATUS_UNKNOWN;
 		break;
 	}
 

@@ -1614,6 +1614,22 @@ bool usbpd_pm_is_pd_active(void)
 	return __pdpm && __pdpm->pd_active;
 }
 
+/*
+ * True while the PD policy manager runs a charge-pump (FC2)
+ * session. In that state the switching charger (smb5) is
+ * deliberately disabled/limited (fc2_disable_sw), so smb5's
+ * own status registers cannot report charging even though
+ * the charge pump is charging the battery.
+ */
+bool usbpd_pm_is_fc2_active(void)
+{
+	if (!__pdpm)
+		return false;
+
+	return __pdpm->state >= PD_PM_STATE_FC2_ENTRY &&
+	       __pdpm->state <= PD_PM_STATE_FC2_TUNE;
+}
+
 static bool usbpd_pm_cellular_off(struct usbpd_pm *pdpm)
 {
 	struct net_device *dev;

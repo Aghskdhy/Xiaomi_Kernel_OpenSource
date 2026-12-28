@@ -20,6 +20,10 @@
 #include "cam_common_util.h"
 #include "cam_packet_util.h"
 
+#ifdef CONFIG_LDO_WL2866D
+extern int wl2866d_camera_power_up_all(void);
+#endif
+
 static void cam_sensor_update_req_mgr(
 	struct cam_sensor_ctrl_t *s_ctrl,
 	struct cam_packet *csl_packet)
@@ -725,6 +729,13 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 		}
 
 		/* Power up and probe sensor */
+#ifdef CONFIG_LDO_WL2866D
+		rc = wl2866d_camera_power_up_all();
+		if (rc < 0) {
+			CAM_ERR(CAM_SENSOR, "wl2866d_camera_power_up_all failed rc=%d", rc);
+			goto free_power_settings;
+		}
+#endif
 		rc = cam_sensor_power_up(s_ctrl);
 		if (rc < 0) {
 			CAM_ERR(CAM_SENSOR, "power up failed");
@@ -806,6 +817,13 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 			rc = -EFAULT;
 			goto release_mutex;
 		}
+#ifdef CONFIG_LDO_WL2866D
+		rc = wl2866d_camera_power_up_all();
+		if (rc < 0) {
+			CAM_ERR(CAM_SENSOR, "wl2866d_camera_power_up_all failed rc=%d", rc);
+			goto release_mutex;
+		}
+#endif
 		rc = cam_sensor_power_up(s_ctrl);
 		if (rc < 0) {
 			CAM_ERR(CAM_SENSOR, "Sensor Power up failed");

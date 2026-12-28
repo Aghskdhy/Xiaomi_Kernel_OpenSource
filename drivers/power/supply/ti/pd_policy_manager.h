@@ -235,6 +235,9 @@ struct usbpd_pm {
 	struct notifier_block fb_nb;
 	struct notifier_block ssr_nb;
 	void		*ssr_notif_handle;
+	int		airplane_manual; /* 0=auto, 1=force on, 2=force off */
+	bool		airplane_cached;
+	struct kobject	*fc2_gate_kobj;
 };
 
 struct pdpm_config {

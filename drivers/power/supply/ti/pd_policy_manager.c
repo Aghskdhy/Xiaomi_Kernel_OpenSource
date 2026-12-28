@@ -27,6 +27,10 @@
 #include <linux/fb.h>
 #include <drm/drm_notifier.h>
 #include <soc/qcom/subsystem_notif.h>
+#include <linux/netdevice.h>
+#include <linux/rtnetlink.h>
+#include <linux/kobject.h>
+#include <linux/sysfs.h>
 
 #include "pd_policy_manager.h"
 
@@ -1026,6 +1030,7 @@ static void usbpd_pm_move_state(struct usbpd_pm *pdpm, enum pm_state state)
 }
 
 static void usbpd_pm_register_modem_notif(struct usbpd_pm *pdpm);
+static bool usbpd_pm_airplane_active(struct usbpd_pm *pdpm);
 
 static int usbpd_pm_sm(struct usbpd_pm *pdpm)
 {
@@ -1082,8 +1087,8 @@ static int usbpd_pm_sm(struct usbpd_pm *pdpm)
 			pr_info("slowly charging feature is on, waiting...\n");
 		} else if (pdpm->screen_on) {
 			pr_info("fcdbg fc2 gated: screen on (waiting idle)\n");
-		} else if (pdpm->modem_online) {
-			pr_info("fcdbg fc2 gated: modem online (waiting airplane mode)\n");
+		} else if (!usbpd_pm_airplane_active(pdpm)) {
+			pr_info("fcdbg fc2 gated: not airplane (waiting airplane mode)\n");
 		} else {
 			pr_info("batt_volt-%d is ok, start flash charging\n",
 					pdpm->cp.vbat_volt);
@@ -1574,6 +1579,72 @@ static void usbpd_pm_register_modem_notif(struct usbpd_pm *pdpm)
 	pr_info("fcdbg modem notif registered\n");
 }
 
+static bool usbpd_pm_cellular_off(struct usbpd_pm *pdpm)
+{
+	struct net_device *dev;
+	bool carrier_ok = true;
+
+	if (!pdpm->modem_online)
+		return true;
+
+	rtnl_lock();
+	dev = dev_get_by_name(&init_net, "rmnet_data0");
+	if (dev) {
+		carrier_ok = netif_carrier_ok(dev);
+		dev_put(dev);
+	}
+	rtnl_unlock();
+
+	return !carrier_ok;
+}
+
+static bool usbpd_pm_airplane_active(struct usbpd_pm *pdpm)
+{
+	bool airplane;
+
+	switch (pdpm->airplane_manual) {
+	case 1:
+		return true;
+	case 2:
+		return false;
+	default:
+		break;
+	}
+
+	airplane = usbpd_pm_cellular_off(pdpm);
+	if (airplane != pdpm->airplane_cached) {
+		pdpm->airplane_cached = airplane;
+		pr_info("fcdbg airplane=%d (modem_online=%d)\n",
+			airplane, pdpm->modem_online);
+	}
+	return airplane;
+}
+
+static ssize_t airplane_mode_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
+{
+	if (!__pdpm)
+		return -ENODEV;
+	return sprintf(buf, "%d\n", usbpd_pm_airplane_active(__pdpm) ? 1 : 0);
+}
+
+static ssize_t airplane_mode_store(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf, size_t count)
+{
+	int v;
+
+	if (!__pdpm)
+		return -ENODEV;
+	if (sscanf(buf, "%d", &v) != 1 || v < 0 || v > 2)
+		return -EINVAL;
+	__pdpm->airplane_manual = v;
+	pr_info("fcdbg airplane_manual=%d (0=auto,1=force on,2=force off)\n", v);
+	return count;
+}
+
+static struct kobj_attribute airplane_mode_attr =
+	__ATTR(airplane_mode, 0644, airplane_mode_show, airplane_mode_store);
+
 static int usbpd_pm_probe(struct platform_device *pdev)
 {
 	int ret = 0;
@@ -1621,6 +1692,10 @@ static int usbpd_pm_probe(struct platform_device *pdev)
 	pdpm->ssr_nb.notifier_call = usbpd_pm_ssr_notifier_cb;
 	usbpd_pm_register_modem_notif(pdpm);
 
+	pdpm->fc2_gate_kobj = kobject_create_and_add("fc2_gate", kernel_kobj);
+	if (pdpm->fc2_gate_kobj && sysfs_create_file(pdpm->fc2_gate_kobj, &airplane_mode_attr.attr))
+		pr_err("fcdbg fc2_gate sysfs create failed\n");
+
 	return ret;
 }
 
@@ -1631,6 +1706,11 @@ static int usbpd_pm_remove(struct platform_device *pdev)
 	if (__pdpm->ssr_notif_handle)
 		subsys_notif_unregister_notifier(__pdpm->ssr_notif_handle,
 						&__pdpm->ssr_nb);
+	if (__pdpm->fc2_gate_kobj) {
+		sysfs_remove_file(__pdpm->fc2_gate_kobj,
+				&airplane_mode_attr.attr);
+		kobject_put(__pdpm->fc2_gate_kobj);
+	}
 	cancel_delayed_work(&__pdpm->pm_work);
 	cancel_work(&__pdpm->cp_psy_change_work);
 	cancel_work(&__pdpm->usb_psy_change_work);

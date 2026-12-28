@@ -26,6 +26,7 @@
 #include <linux/pmic-voter.h>
 #include <linux/fb.h>
 #include <drm/drm_notifier.h>
+#include <linux/rfkill.h>
 
 /* smart charging limit owned by qcom battery driver (100 = off) */
 extern int qcom_battery_charge_limit_reached(int capacity);
@@ -1615,6 +1616,11 @@ static bool usbpd_pm_cellular_off(struct usbpd_pm *pdpm)
 
 	if (!pdpm->modem_online)
 		return true;
+
+#ifdef CONFIG_RFKILL
+	if (rfkill_global_blocked())
+		return true;
+#endif
 
 	rtnl_lock();
 	dev = dev_get_by_name(&init_net, "rmnet_data0");

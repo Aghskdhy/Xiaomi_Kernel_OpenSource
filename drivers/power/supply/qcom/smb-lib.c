@@ -2470,6 +2470,32 @@ int smblib_get_prop_usb_online(struct smb_charger *chg,
 	if (!rc)
 		val->intval = pval.intval;
 
+	if (!val->intval) {
+		struct power_supply *cp_psy;
+		extern bool usbpd_pm_is_pd_active(void)
+			__attribute__((weak));
+
+		/*
+		 * The smb5 USBIN block can be powered down while a
+		 * charge pump feeds the battery from the same VBUS,
+		 * so its registers read "not present" as well. Ask
+		 * the charge pump psy (separate VBUS-powered chip)
+		 * and the PD policy manager (contract still active).
+		 */
+		cp_psy = power_supply_get_by_name("bq2597x-master");
+		if (cp_psy && !power_supply_get_property(cp_psy,
+				POWER_SUPPLY_PROP_TI_VBUS_PRESENT,
+				&pval) && pval.intval)
+			val->intval = true;
+		else if (cp_psy && !power_supply_get_property(cp_psy,
+				POWER_SUPPLY_PROP_PRESENT,
+				&pval) && pval.intval)
+			val->intval = true;
+		else if (usbpd_pm_is_pd_active &&
+			 usbpd_pm_is_pd_active())
+			val->intval = true;
+	}
+
 	return rc;
 }
 

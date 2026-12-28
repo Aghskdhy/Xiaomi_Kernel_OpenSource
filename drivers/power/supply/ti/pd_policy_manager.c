@@ -1609,6 +1609,11 @@ static bool usbpd_pm_at_charge_limit(struct usbpd_pm *pdpm)
 	return qcom_battery_charge_limit_reached(pval.intval);
 }
 
+bool usbpd_pm_is_pd_active(void)
+{
+	return __pdpm && __pdpm->pd_active;
+}
+
 static bool usbpd_pm_cellular_off(struct usbpd_pm *pdpm)
 {
 	struct net_device *dev;

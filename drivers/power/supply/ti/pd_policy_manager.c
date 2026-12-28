@@ -1034,6 +1034,7 @@ static void usbpd_pm_move_state(struct usbpd_pm *pdpm, enum pm_state state)
 
 static void usbpd_pm_register_modem_notif(struct usbpd_pm *pdpm);
 static bool usbpd_pm_airplane_active(struct usbpd_pm *pdpm);
+static bool usbpd_pm_at_charge_limit(struct usbpd_pm *pdpm);
 
 static int usbpd_pm_sm(struct usbpd_pm *pdpm)
 {

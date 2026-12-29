@@ -1093,7 +1093,10 @@ static int usbpd_pm_sm(struct usbpd_pm *pdpm)
 		} else if (pdpm->screen_on) {
 			pr_info("fcdbg fc2 gated: screen on (waiting idle)\n");
 		} else if (!usbpd_pm_airplane_active(pdpm)) {
-			pr_info("fcdbg fc2 gated: not airplane (waiting airplane mode)\n");
+			pr_info("fcdbg fc2 gated: not airplane (modem=%d rfkill_cell=%d rfkill_mask=0x%x rmnet_devs=%d rmnet_carrier=%d manual=%d)\n",
+				 pdpm->modem_online, pdpm->dbg_rfkill_cell,
+				 pdpm->dbg_rfkill_mask, pdpm->dbg_rmnet_devs,
+				 pdpm->dbg_rmnet_carrier, pdpm->airplane_manual);
 		} else if (usbpd_pm_at_charge_limit(pdpm)) {
 			pr_info("fcdbg fc2 gated: charge limit reached\n");
 		} else {
@@ -1633,25 +1636,35 @@ bool usbpd_pm_is_fc2_active(void)
 static bool usbpd_pm_cellular_off(struct usbpd_pm *pdpm)
 {
 	struct net_device *dev;
-	bool carrier_ok = true;
+	bool carrier_ok = false;
+
+	pdpm->dbg_rfkill_cell = 0;
+	pdpm->dbg_rfkill_mask = 0;
+	pdpm->dbg_rmnet_devs = 0;
+	pdpm->dbg_rmnet_carrier = 0;
 
 	if (!pdpm->modem_online)
 		return true;
 
 #ifdef CONFIG_RFKILL
-	if (rfkill_global_blocked())
+	pdpm->dbg_rfkill_cell = rfkill_cellular_blocked();
+	pdpm->dbg_rfkill_mask = rfkill_global_blocked_mask();
+	if (pdpm->dbg_rfkill_cell > 0)
 		return true;
 #endif
 
 	rtnl_lock();
-	dev = dev_get_by_name(&init_net, "rmnet_data0");
-	if (dev) {
-		carrier_ok = netif_carrier_ok(dev);
-		dev_put(dev);
+	for_each_netdev(&init_net, dev) {
+		if (strncmp(dev->name, "rmnet", 5))
+			continue;
+		pdpm->dbg_rmnet_devs++;
+		if (netif_carrier_ok(dev))
+			carrier_ok = true;
 	}
 	rtnl_unlock();
+	pdpm->dbg_rmnet_carrier = carrier_ok ? 1 : 0;
 
-	return !carrier_ok;
+	return pdpm->dbg_rmnet_devs > 0 && !carrier_ok;
 }
 
 static bool usbpd_pm_airplane_active(struct usbpd_pm *pdpm)
@@ -1670,8 +1683,10 @@ static bool usbpd_pm_airplane_active(struct usbpd_pm *pdpm)
 	airplane = usbpd_pm_cellular_off(pdpm);
 	if (airplane != pdpm->airplane_cached) {
 		pdpm->airplane_cached = airplane;
-		pr_info("fcdbg airplane=%d (modem_online=%d)\n",
-			airplane, pdpm->modem_online);
+		pr_info("fcdbg airplane=%d (modem=%d rfkill_cell=%d rfkill_mask=0x%x rmnet_devs=%d rmnet_carrier=%d)\n",
+			airplane, pdpm->modem_online,
+			pdpm->dbg_rfkill_cell, pdpm->dbg_rfkill_mask,
+			pdpm->dbg_rmnet_devs, pdpm->dbg_rmnet_carrier);
 	}
 	return airplane;
 }

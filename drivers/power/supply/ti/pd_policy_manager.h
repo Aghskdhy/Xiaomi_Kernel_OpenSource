@@ -240,6 +240,10 @@ struct usbpd_pm {
 	void		*ssr_notif_handle;
 	int		airplane_manual; /* 0=auto, 1=force on, 2=force off */
 	bool		airplane_cached;
+	int		dbg_rfkill_cell; /* WWAN rfkill: 1 blocked, 0 unblocked, -1 none */
+	unsigned int	dbg_rfkill_mask; /* per-type global blocked bitmask */
+	int		dbg_rmnet_devs; /* rmnet netdevs found */
+	int		dbg_rmnet_carrier; /* 1 if any rmnet has carrier */
 	struct kobject	*fc2_gate_kobj;
 };
 

@@ -318,5 +318,7 @@ rfkill_set_led_trigger_name(struct rfkill *rfkill, const char *name)
 #endif
 
 bool rfkill_global_blocked(void);
+int rfkill_cellular_blocked(void);
+unsigned int rfkill_global_blocked_mask(void);
 
 #endif /* RFKILL_H */

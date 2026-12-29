@@ -1169,7 +1169,8 @@ static int smb5_usb_get_prop(struct power_supply *psy,
 		rc = smblib_get_prop_input_current_max(chg, val);
 		break;
 	case POWER_SUPPLY_PROP_TYPE:
-		val->intval = POWER_SUPPLY_TYPE_USB_PD;
+		val->intval = chg->pd_active ?
+			POWER_SUPPLY_TYPE_USB_PD : POWER_SUPPLY_TYPE_USB;
 		break;
 	case POWER_SUPPLY_PROP_REAL_TYPE:
 		val->intval = chg->real_charger_type;
@@ -1511,7 +1512,7 @@ static int smb5_usb_prop_is_writeable(struct power_supply *psy,
 
 static const struct power_supply_desc usb_psy_desc = {
 	.name = "usb",
-	.type = POWER_SUPPLY_TYPE_USB_PD,
+	.type = POWER_SUPPLY_TYPE_USB,
 	.properties = smb5_usb_props,
 	.num_properties = ARRAY_SIZE(smb5_usb_props),
 	.get_property = smb5_usb_get_prop,

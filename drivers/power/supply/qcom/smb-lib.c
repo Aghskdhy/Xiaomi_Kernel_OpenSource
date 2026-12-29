@@ -1018,9 +1018,14 @@ int smblib_get_icl_current(struct smb_charger *chg, int *icl_ua)
 	u8 load_cfg;
 	bool override;
 
+	/* desc.type is dynamic (USB/USB_PD by PD state) now; keep
+	 * the SDP shortcut disabled exactly as stock, where the
+	 * static USB_PD type made this branch unreachable.
+	 */
 	if (((chg->typec_mode == POWER_SUPPLY_TYPEC_SOURCE_DEFAULT)
 		|| (chg->connector_type == POWER_SUPPLY_CONNECTOR_MICRO_USB))
-		&& (chg->usb_psy_desc.type == POWER_SUPPLY_TYPE_USB)) {
+		&& (chg->usb_psy_desc.type == POWER_SUPPLY_TYPE_USB)
+		&& chg->pd_active) {
 		rc = get_sdp_current(chg, icl_ua);
 		if (rc < 0) {
 			smblib_err(chg, "Couldn't get SDP ICL rc=%d\n", rc);
@@ -3043,6 +3048,12 @@ static int __smblib_set_prop_pd_active(struct smb_charger *chg, bool pd_active)
 	u8 stat;
 
 	chg->pd_active = pd_active;
+	/* sysfs usb type comes from desc.type: plain USB unless
+	 * a PD contract is active (health registers the charger
+	 * at boot from this type).
+	 */
+	chg->usb_psy_desc.type = pd_active ?
+		POWER_SUPPLY_TYPE_USB_PD : POWER_SUPPLY_TYPE_USB;
 	if (chg->pd_active) {
 		vote(chg->apsd_disable_votable, PD_VOTER, true, 0);
 		vote(chg->pd_allowed_votable, PD_VOTER, true, 0);
@@ -4460,6 +4471,7 @@ static void smblib_handle_typec_removal(struct smb_charger *chg)
 	chg->voltage_min_uv = MICRO_5V;
 	chg->voltage_max_uv = MICRO_5V;
 	chg->pd_active = 0;
+	chg->usb_psy_desc.type = POWER_SUPPLY_TYPE_USB;
 	chg->pd_hard_reset = 0;
 	chg->typec_legacy_valid = false;
 

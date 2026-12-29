@@ -25,6 +25,9 @@ enum pm_state {
     PD_PM_STATE_FC2_EXIT,
 };
 
+bool usbpd_pm_is_pd_active(void);
+bool usbpd_pm_is_fc2_active(void);
+
 #define	BAT_OVP_FAULT_SHIFT			0
 #define	BAT_OCP_FAULT_SHIFT			1
 #define	BUS_OVP_FAULT_SHIFT			2

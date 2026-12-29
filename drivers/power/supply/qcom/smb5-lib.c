@@ -26,6 +26,7 @@
 #include "smb5-reg.h"
 #include "schgm-flash.h"
 #include "step-chg-jeita.h"
+#include "../ti/pd_policy_manager.h"
 #include "storm-watch.h"
 #include "schgm-flash.h"
 
@@ -2417,17 +2418,31 @@ int smblib_get_prop_batt_status(struct smb_charger *chg,
 	u8 stat;
 	int rc, suspend = 0;
 
-	extern bool usbpd_pm_is_fc2_active(void)
-		__attribute__((weak));
-
 	/*
 	 * smb5 is deliberately limited/disabled during FC2 while
-	 * the charge pump charges the battery; report CHARGING
-	 * so userspace does not show discharging while plugged.
+	 * the charge pump charges the battery; report CHARGING so
+	 * userspace does not show discharging while plugged. Only
+	 * when USB is really present, charging is not suspended
+	 * by USER_VOTER, and the battery is not full (the normal
+	 * path below reports FULL then).
 	 */
-	if (usbpd_pm_is_fc2_active && usbpd_pm_is_fc2_active()) {
-		val->intval = POWER_SUPPLY_STATUS_CHARGING;
-		return 0;
+	if (usbpd_pm_is_fc2_active()
+	    && get_client_vote_locked(chg->usb_icl_votable,
+				      USER_VOTER) != 0) {
+		rc = smblib_get_prop_usb_present(chg, &pval);
+		if (!rc && pval.intval) {
+			rc = smblib_read(chg, BATTERY_CHARGER_STATUS_1_REG,
+						&stat);
+			if (!rc) {
+				stat &= BATTERY_CHARGER_STATUS_MASK;
+				if (stat != TERMINATE_CHARGE &&
+				    stat != INHIBIT_CHARGE) {
+					val->intval =
+						POWER_SUPPLY_STATUS_CHARGING;
+					return 0;
+				}
+			}
+		}
 	}
 
 	if (chg->use_bq_pump && (get_client_vote_locked(chg->usb_icl_votable,
@@ -4357,19 +4372,6 @@ int smblib_get_prop_usb_online(struct smb_charger *chg,
 	int usb_present;
 	union power_supply_propval pval = {0, };
 
-	extern bool usbpd_pm_is_fc2_active(void)
-		__attribute__((weak));
-
-	/*
-	 * While an FC2 charge-pump session runs, smb5 is limited/
-	 * disabled on purpose and its POWER_PATH reads offline
-	 * even though the charge pump charges from the same VBUS.
-	 */
-	if (usbpd_pm_is_fc2_active && usbpd_pm_is_fc2_active()) {
-		val->intval = true;
-		return 0;
-	}
-
 	if (get_client_vote_locked(chg->usb_icl_votable, USER_VOTER) == 0) {
 		val->intval = false;
 		return rc;
@@ -4379,6 +4381,21 @@ int smblib_get_prop_usb_online(struct smb_charger *chg,
 		/* show online when JEITA_VOTER 0mA is vote to improve user experience */
 		val->intval = true;
 		return rc;
+	}
+
+	/*
+	 * While an FC2 charge-pump session runs, smb5 is limited/
+	 * disabled on purpose and its POWER_PATH reads offline even
+	 * though the charge pump charges from the same VBUS. Report
+	 * online only when USB is really present (USER_VOTER
+	 * suspend handled above already returned false).
+	 */
+	if (usbpd_pm_is_fc2_active()) {
+		rc = smblib_get_prop_usb_present(chg, &pval);
+		if (!rc && pval.intval) {
+			val->intval = true;
+			return 0;
+		}
 	}
 
 	if (is_client_vote_enabled_locked(chg->usb_icl_votable,

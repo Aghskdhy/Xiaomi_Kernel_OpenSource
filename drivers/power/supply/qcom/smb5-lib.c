@@ -1424,7 +1424,15 @@ static const struct apsd_result *smblib_update_usb_type(struct smb_charger *chg)
 				(!chg->qc3p5_supported || chg->qc3p5_auth_complete ||
 				apsd_result->pst != POWER_SUPPLY_TYPE_USB_HVDCP_3)) {
 			chg->real_charger_type = apsd_result->pst;
-			chg->usb_psy_desc.type = apsd_result->pst;
+			/*
+			 * Never expose "Unknown" as the psy type: userspace
+			 * health registers the charger at boot from this
+			 * type and skips psys it cannot classify. APSD
+			 * yields UNKNOWN when nothing is plugged.
+			 */
+			chg->usb_psy_desc.type =
+				(apsd_result->pst == POWER_SUPPLY_TYPE_UNKNOWN) ?
+					POWER_SUPPLY_TYPE_USB : apsd_result->pst;
 		}
 	}
 
@@ -2408,6 +2416,19 @@ int smblib_get_prop_batt_status(struct smb_charger *chg,
 	bool usb_online, dc_online;
 	u8 stat;
 	int rc, suspend = 0;
+
+	extern bool usbpd_pm_is_fc2_active(void)
+		__attribute__((weak));
+
+	/*
+	 * smb5 is deliberately limited/disabled during FC2 while
+	 * the charge pump charges the battery; report CHARGING
+	 * so userspace does not show discharging while plugged.
+	 */
+	if (usbpd_pm_is_fc2_active && usbpd_pm_is_fc2_active()) {
+		val->intval = POWER_SUPPLY_STATUS_CHARGING;
+		return 0;
+	}
 
 	if (chg->use_bq_pump && (get_client_vote_locked(chg->usb_icl_votable,
 					MAIN_CHG_VOTER) == MAIN_CHARGER_STOP_ICL)) {
@@ -4335,6 +4356,19 @@ int smblib_get_prop_usb_online(struct smb_charger *chg,
 	u8 stat;
 	int usb_present;
 	union power_supply_propval pval = {0, };
+
+	extern bool usbpd_pm_is_fc2_active(void)
+		__attribute__((weak));
+
+	/*
+	 * While an FC2 charge-pump session runs, smb5 is limited/
+	 * disabled on purpose and its POWER_PATH reads offline
+	 * even though the charge pump charges from the same VBUS.
+	 */
+	if (usbpd_pm_is_fc2_active && usbpd_pm_is_fc2_active()) {
+		val->intval = true;
+		return 0;
+	}
 
 	if (get_client_vote_locked(chg->usb_icl_votable, USER_VOTER) == 0) {
 		val->intval = false;
